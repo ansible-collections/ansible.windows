@@ -18,6 +18,7 @@ $spec = @{
         key_exportable = @{ type = "bool"; default = $true }
         key_storage = @{ type = "str"; default = "default"; choices = "default", "machine", "user" }
         file_type = @{ type = "str"; default = "der"; choices = "der", "pem", "pkcs12" }
+        friendly_name = @{ type = "str" }
     }
     required_if = @(
         @("state", "absent", @("path", "thumbprint"), $true),
@@ -325,6 +326,7 @@ $password = $module.Params.password
 $key_exportable = $module.Params.key_exportable
 $key_storage = $module.Params.key_storage
 $file_type = $module.Params.file_type
+$friendly_name = $module.Params.friendly_name
 
 $module.Result.thumbprints = @()
 
@@ -467,6 +469,9 @@ try {
     else {
         $certs = Get-CertFile -module $module -path $path -password $password -key_exportable $key_exportable -key_storage $key_storage
         foreach ($cert in $certs) {
+            if ($null -ne $friendly_name) {
+                $cert.FriendlyName = $friendly_name
+            }
             $module.Result.thumbprints += $cert.Thumbprint
             $found_certs = $store_certificates.Find([System.Security.Cryptography.X509Certificates.X509FindType]::FindByThumbprint, $cert.Thumbprint, $false)
             $force_reimport = $False
@@ -475,6 +480,9 @@ try {
                 # we have to update the existing cert, reimporting the cert + key.
                 foreach ($found_cert in $found_certs) {
                     if ($cert.HasPrivateKey -and -not $found_cert.HasPrivateKey) {
+                        $force_reimport = $True
+                    }
+                    if ($null -ne $friendly_name -and $found_cert.FriendlyName -ne $friendly_name) {
                         $force_reimport = $True
                     }
                 }
