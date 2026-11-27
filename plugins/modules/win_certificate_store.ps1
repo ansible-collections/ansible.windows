@@ -475,9 +475,7 @@ try {
             $module.Result.thumbprints += $cert.Thumbprint
             $found_certs = $store_certificates.Find([System.Security.Cryptography.X509Certificates.X509FindType]::FindByThumbprint, $cert.Thumbprint, $false)
             $force_reimport = $False
-            if ($found_certs.Count -ne 0 -and $cert.HasPrivateKey) {
-                # Because the thumbprint doesn't identify a private key, if the cert to import contains a PrivateKey
-                # we have to update the existing cert, reimporting the cert + key.
+            if ($found_certs.Count -ne 0) {
                 foreach ($found_cert in $found_certs) {
                     if ($cert.HasPrivateKey -and -not $found_cert.HasPrivateKey) {
                         $force_reimport = $True
