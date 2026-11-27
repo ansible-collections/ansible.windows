@@ -122,6 +122,7 @@ options:
     description:
     - Specifies the friendly_name.
     type: str
+    version_added: '3.10.0'
 notes:
 - Some actions on PKCS12 certificates and keys may fail with the error
   C(the specified network password is not correct), either use CredSSP or
