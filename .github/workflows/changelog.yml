@@ -1,0 +1,13 @@
+name: Changelog
+
+"on":
+  pull_request:
+    types: [opened, reopened, labeled, unlabeled, synchronize]
+    branches: [main, 'stable-*']
+
+permissions:
+  contents: read
+
+jobs:
+  changelog:
+    uses: eco-ansible-content/collections-standards/.github/workflows/changelog.yml@main
