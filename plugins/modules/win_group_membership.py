@@ -38,7 +38,7 @@ options:
     default: present
 seealso:
 - module: community.windows.win_domain_group
-- module: microsoft.ad.membership
+- module: ansible.windows.win_domain_membership
 - module: ansible.windows.win_group
 author:
     - Andrew Saraceni (@andrewsaraceni)
