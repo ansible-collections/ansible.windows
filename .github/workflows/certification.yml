@@ -12,4 +12,4 @@ permissions:
 
 jobs:
   certification:
-    uses: eco-ansible-content/collections-standards/.github/workflows/certification.yml@main
+    uses: eco-ansible-content/collections-standards/.github/workflows/certification.yml@49c5370064753b62b01792f25473cf58b05b5d47
