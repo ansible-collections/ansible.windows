@@ -113,7 +113,7 @@ notes:
   the values will still reflect the existing user settings and not what they would have been changed to.
 seealso:
 - module: ansible.builtin.user
-- module: ansible.windows.win_domain_membership
+- module: microsoft.ad.membership
 - module: community.windows.win_domain_user
 - module: ansible.windows.win_group
 - module: ansible.windows.win_group_membership
