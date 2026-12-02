@@ -837,7 +837,7 @@ namespace Ansible.Windows.WinUpdates
                     task.GetAwaiter().GetResult();
 #endif
                     WriteLog("Writing task successful");
-                    break;
+                    return;
                 }
                 catch (IOException e)
                 {
@@ -850,6 +850,9 @@ namespace Ansible.Windows.WinUpdates
                     WriteLog("Released WriteLine lock");
                 }
             }
+
+            // The output consumer relies on this exception to stop resending the exit message.
+            CancelToken.ThrowIfCancellationRequested();
         }
 
         public void WriteLog(string msg)
