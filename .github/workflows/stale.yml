@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/stale@v4.0.0
+      - uses: actions/stale@v11.0.0
         id: stale
         with:
           days-before-stale: -1
