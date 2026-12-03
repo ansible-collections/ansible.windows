@@ -32,6 +32,6 @@ edit_on_github:
 # Specify communication channels for your collection. We suggest to not specify more
 # than one place for communication per communication tool to avoid confusion.
 communication:
-  forum:
+  forums:
     - topic: Windows automation usage and support questions
       url: https://forum.ansible.com/tag/windows
