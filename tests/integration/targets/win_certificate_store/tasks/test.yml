@@ -1023,6 +1023,11 @@
       - export_capi_pfx_with_pass.thumbprints == [certificat_using_capi_exportable.stdout_lines[0]]
       - export_capi_pfx_with_pass_result.stdout_lines[0] == "True"
 
+- name: ensure certificate is not in the store before the friendly_name tests
+  win_certificate_store:
+    thumbprint: "{{ subj_thumbprint }}"
+    state: absent
+
 - name: import pem certificate with friendly_name (check)
   win_certificate_store:
     path: '{{win_cert_dir}}\subj-cert.pem'
@@ -1076,6 +1081,26 @@
     that:
       - not import_pem_friendly_again is changed
 
+- name: update friendly_name on existing certificate (check)
+  win_certificate_store:
+    path: '{{win_cert_dir}}\subj-cert.pem'
+    friendly_name: Updated Friendly Name
+    state: present
+  register: update_pem_friendly_check
+  check_mode: yes
+
+- name: get result of updated friendly_name (check)
+  win_shell: |
+    $cert = Get-ChildItem -Path Cert:\LocalMachine\My | Where-Object { $_.Thumbprint -eq "{{subj_thumbprint}}" }
+    $cert.FriendlyName
+  register: update_pem_friendly_result_check
+
+- name: assert check mode reports a change without applying it
+  assert:
+    that:
+      - update_pem_friendly_check is changed
+      - update_pem_friendly_result_check.stdout_lines[0] == "Test Friendly Name"
+
 - name: update friendly_name on existing certificate
   win_certificate_store:
     path: '{{win_cert_dir}}\subj-cert.pem'
@@ -1095,6 +1120,37 @@
       - update_pem_friendly is changed
       - update_pem_friendly.thumbprints == [subj_thumbprint]
       - update_pem_friendly_result.stdout_lines[0] == "Updated Friendly Name"
+
+- name: update friendly_name on existing certificate (check, already set)
+  win_certificate_store:
+    path: '{{win_cert_dir}}\subj-cert.pem'
+    friendly_name: Updated Friendly Name
+    state: present
+  register: update_pem_friendly_check_same
+  check_mode: yes
+
+- name: assert check mode reports no change when the name is already set
+  assert:
+    that:
+      - not update_pem_friendly_check_same is changed
+
+- name: import pem certificate without friendly_name
+  win_certificate_store:
+    path: '{{win_cert_dir}}\subj-cert.pem'
+    state: present
+  register: import_pem_without_friendly
+
+- name: get result of import without friendly_name
+  win_shell: |
+    $cert = Get-ChildItem -Path Cert:\LocalMachine\My | Where-Object { $_.Thumbprint -eq "{{subj_thumbprint}}" }
+    $cert.FriendlyName
+  register: import_pem_without_friendly_result
+
+- name: assert existing friendly_name is kept when the option is not set
+  assert:
+    that:
+      - not import_pem_without_friendly is changed
+      - import_pem_without_friendly_result.stdout_lines[0] == "Updated Friendly Name"
 
 - name: remove test certificate after friendly_name tests
   win_certificate_store:
