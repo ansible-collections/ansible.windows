@@ -20,7 +20,7 @@ $spec = @{
         reject_category_names = @{
             type = 'list'
             elements = 'str'
-            default = []
+            default = @()
         }
         log_path = @{ type = 'path' }
         reject_list = @{ type = 'list'; elements = 'str' }
@@ -1059,9 +1059,10 @@ Function Install-WindowsUpdate {
         [String[]]
         $Category,
 
-        [Parameter(Mandatory)]
+        [Parameter()]
+        [AllowEmptyCollection()]
         [String[]]
-        $RejectCategory,
+        $RejectCategory = @(),
 
         [Parameter(Mandatory)]
         [String]
@@ -1834,8 +1835,8 @@ namespace Ansible.Windows.WinUpdates
         }
 
         $categoryReject = $false
-        foreach ($matchCat in $Category) {
-            if ($matchCat -eq '*' -or $updateInfo.categories -ieq $matchCat) {
+        foreach ($rejectCat in $RejectCategory) {
+            if ($rejectCat -eq '*' -or $updateInfo.categories -ieq $rejectCat) {
                 $categoryReject = $true
                 break
             }
@@ -2087,18 +2088,20 @@ $categoryNames = $module.Params.category_names | ForEach-Object -Process {
     }
 }
 
-$rejectCategoryNames = $module.Params.reject_category_names | ForEach-Object -Process {
-    switch -exact ($_) {
-        CriticalUpdates { 'Critical Updates' }
-        DefinitionUpdates { 'Definition Updates' }
-        DeveloperKits { 'Developer Kits' }
-        FeaturePacks { 'Feature Packs' }
-        SecurityUpdates { 'Security Updates' }
-        ServicePacks { 'Service Packs' }
-        UpdateRollups { 'Update Rollups' }
-        default { $_ }
+$rejectCategoryNames = @(
+    $module.Params.reject_category_names | ForEach-Object -Process {
+        switch -exact ($_) {
+            CriticalUpdates { 'Critical Updates' }
+            DefinitionUpdates { 'Definition Updates' }
+            DeveloperKits { 'Developer Kits' }
+            FeaturePacks { 'Feature Packs' }
+            SecurityUpdates { 'Security Updates' }
+            ServicePacks { 'Service Packs' }
+            UpdateRollups { 'Update Rollups' }
+            default { $_ }
+        }
     }
-}
+)
 
 <#
 Most of the Windows Update Agent API will not run under a remote token which is typically what a WinRM process is.

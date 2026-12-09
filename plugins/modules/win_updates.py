@@ -48,6 +48,7 @@ options:
         type: list
         elements: str
         default: []
+        version_added: 3.10.0
     skip_optional:
         description:
         - Skip optional updates where the update has BrowseOnly set by Microsoft.
@@ -316,8 +317,8 @@ updates:
 
 filtered_updates:
     description: Updates that were found but were filtered based on
-      I(blacklist), I(whitelist), I(category_names) or I(reject_category_names). The return value is in
-      the same form as I(updates).
+      I(blacklist), I(whitelist), I(category_names) or I(reject_category_names).
+      The return value is in the same form as I(updates).
     returned: success
     type: dict
     sample: see the updates return value
@@ -325,7 +326,8 @@ filtered_updates:
         filtered_reasons:
             description:
             - A list of reasons why the update has been filtered.
-            - Can be C(accept_list), C(reject_list), C(hidden), C(category_names), C(reject_category_names) or C(skip_optional).
+            - Can be C(accept_list), C(reject_list), C(hidden), C(category_names),
+              C(reject_category_names) or C(skip_optional).
             type: list
             elements: str
             sample:
