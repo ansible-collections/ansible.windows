@@ -1,0 +1,2 @@
+minor_changes:
+  - win_certificate_store - Added the ``friendly_name`` option to set the friendly name of a certificate when importing or updating it.
