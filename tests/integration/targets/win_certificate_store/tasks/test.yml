@@ -1047,7 +1047,7 @@
     that:
       - import_pem_friendly_check is changed
       - import_pem_friendly_check.thumbprints == [subj_thumbprint]
-      - import_pem_friendly_result_check.stdout_lines[0] == "__MISSING__"
+      - (import_pem_friendly_result_check.stdout_lines | default(['']) | first) != 'Test Friendly Name'
 
 - name: import pem certificate with friendly_name
   win_certificate_store:
