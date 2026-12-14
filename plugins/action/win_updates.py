@@ -1022,7 +1022,12 @@ class ActionModule(ActionBase):
         return result
 
     def _reset_connection(self, inventory_hostname):  # type: (Optional[str]) -> None
-        """Resets the connection, the next command reconnects if it fails."""
+        """Closes and resets the connection, the next command reconnects if it fails."""
+        try:
+            self._connection.close()
+        except Exception as e:
+            display.vvvv("Failed to close connection: %s" % to_text(e), host=inventory_hostname)
+
         try:
             self._connection.reset()
         except Exception as e:

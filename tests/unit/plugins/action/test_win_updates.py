@@ -692,6 +692,36 @@ def test_wsman_fault_during_cancel(monkeypatch):
     )
 
 
+def test_connection_closed_before_reset(monkeypatch):
+    monkeypatch.setattr(win_updates.time, "sleep", MagicMock())
+    connection = MagicMock()
+    actual = run_action(monkeypatch, 'poll_error3.txt', {
+        'category_names': ['*'],
+    }, connection=connection)
+
+    assert 'failed' not in actual
+    assert actual['installed_update_count'] == 3
+
+    # The old shell must be closed before reset() drops it.
+    assert [c[0] for c in connection.mock_calls if c[0] in ('close', 'reset')] == ['close', 'reset']
+
+
+def test_close_failure_does_not_stop_recovery(monkeypatch):
+    monkeypatch.setattr(win_updates.time, "sleep", MagicMock())
+    connection = MagicMock()
+    connection.close.side_effect = Exception("Received a WSManFault message. (Code: 1726)")
+    actual = run_action(monkeypatch, 'poll_error3.txt', {
+        'category_names': ['*'],
+    }, connection=connection)
+
+    assert 'failed' not in actual
+    assert actual['changed']
+    assert actual['installed_update_count'] == 3
+
+    assert connection.close.call_count == 1
+    assert connection.reset.call_count == 1
+
+
 def test_repeated_update(monkeypatch):
     reboot_mock = MagicMock()
     reboot_mock.return_value = {'failed': False}
