@@ -174,7 +174,9 @@ function Get-LatestAvailableResource {
         if ($priorities.ContainsKey($candidate.Repository)) {
             $priority = $priorities[$candidate.Repository]
         }
-        if ($null -eq $preferred -or $priority -lt $preferredPriority) {
+        # PSResourceGet orders repositories by priority, then by name.
+        if ($null -eq $preferred -or $priority -lt $preferredPriority -or
+            ($priority -eq $preferredPriority -and $candidate.Repository -lt $preferred)) {
             $preferred = $candidate.Repository
             $preferredPriority = $priority
         }

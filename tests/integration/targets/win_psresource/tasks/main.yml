@@ -352,7 +352,7 @@
     register: missing_latest
     failed_when: >-
       missing_latest is not failed or
-      'could not be found' not in missing_latest.msg
+      'Failed to find resource' not in missing_latest.msg
 
   - name: fail with a name containing wildcards
     win_psresource:

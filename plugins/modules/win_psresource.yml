@@ -23,6 +23,9 @@ DOCUMENTATION:
           and O(version) must be an exact version if it is set. O(prerelease) needs PowerShellGet 1.6.0 or newer, as the
           1.0.0.1 that comes with Windows PowerShell 5.1 cannot install prereleases. In check mode other names are not checked until
           PSResourceGet is installed.
+        - When PSResourceGet is installed this way, O(repository), O(username) and O(password) are used by PowerShellGet,
+          which has its own repository store. Repositories registered with M(ansible.windows.win_psresource_repository)
+          are not visible to it.
       type: list
       elements: str
       required: true

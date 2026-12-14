@@ -52,12 +52,14 @@ DOCUMENTATION:
       description:
         - The API version of the repository.
         - If not set when registering, PSResourceGet detects it from O(uri).
+        - If not set on an existing repository, the current value is kept.
       type: str
       choices: [v2, v3, local, nugetServer, containerRegistry]
     credential_info:
       description:
         - The SecretManagement vault and secret used to authenticate with the repository.
         - The secret itself is stored in the vault, not in the repository registration.
+        - Once set, it cannot be removed with this module. Use O(state=absent) and register the repository again.
         - The C(Microsoft.PowerShell.SecretManagement) module and a registered vault are needed
           to use the credential. The task fails if the module is not installed.
       type: dict

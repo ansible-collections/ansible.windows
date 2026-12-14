@@ -48,6 +48,11 @@ function Get-ExpectedCredentialInfo {
     }
 }
 
+function Get-ExpectedUri {
+    # PSResourceGet stores a local path as a file:// URI, so show it that way in the diff.
+    if ($desiredUri.IsFile) { $desiredUri.AbsoluteUri } else { $uri }
+}
+
 function Invoke-Unregister {
     if (-not $module.CheckMode) {
         try {
@@ -94,10 +99,10 @@ function Invoke-Register {
     $defaultPriority = 50
     @{
         name = $name
-        uri = if ($isPSGallery) { 'https://www.powershellgallery.com/api/v2' } else { $uri }
+        uri = if ($isPSGallery) { 'https://www.powershellgallery.com/api/v2' } else { Get-ExpectedUri }
         trusted = [bool]$trusted
         priority = if ($null -ne $priority) { $priority } else { $defaultPriority }
-        api_version = $apiVersion
+        api_version = if ($apiVersion) { $apiVersion } elseif ($desiredUri -and $desiredUri.IsFile) { 'Local' } else { $null }
         credential_info = Get-ExpectedCredentialInfo
     }
 }
@@ -110,7 +115,7 @@ function Invoke-Update {
 
     if ($desiredUri -and $desiredUri.AbsoluteUri -ne $Repository.Uri.AbsoluteUri) {
         $setParams.Uri = $desiredUri
-        $Expected.uri = $uri
+        $Expected.uri = Get-ExpectedUri
     }
     if ($null -ne $trusted -and $trusted -ne [bool]$Repository.Trusted) {
         $setParams.Trusted = $trusted

@@ -9,9 +9,20 @@ function Import-AnsiblePSResourceGet {
     [CmdletBinding()]
     param()
 
-    $psResourceGet = Import-Module -Name Microsoft.PowerShell.PSResourceGet -MinimumVersion 1.0.0 -PassThru -ErrorAction SilentlyContinue
+    $importParams = @{
+        Name = 'Microsoft.PowerShell.PSResourceGet'
+        MinimumVersion = '1.0.0'
+        PassThru = $true
+        ErrorAction = 'SilentlyContinue'
+        ErrorVariable = 'importError'
+    }
+    $psResourceGet = Import-Module @importParams
     if (-not $psResourceGet) {
-        throw 'The Microsoft.PowerShell.PSResourceGet module version 1.0.0 or newer is required but was not found.'
+        $message = 'The Microsoft.PowerShell.PSResourceGet module version 1.0.0 or newer is required but could not be imported.'
+        if ($importError) {
+            $message = "$message $($importError[0].Exception.Message)"
+        }
+        throw $message
     }
 }
 
@@ -31,7 +42,8 @@ function Test-AnsiblePSResourceVersion {
     }
     catch {
         return "version '$Version' is not a valid version or NuGet version range. Use an exact version like 1.2.3 " +
-        "or a range like [1.0,2.0), with square brackets to include a bound and parentheses to exclude it."
+        "or a range like [1.0,2.0), with square brackets to include a bound and parentheses to exclude it. " +
+        "Error: $($_.Exception.Message)"
     }
 }
 
