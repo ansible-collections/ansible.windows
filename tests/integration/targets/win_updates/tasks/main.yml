@@ -110,6 +110,50 @@
     - search_become.filtered_updates == {}
     - search_async_and_become.filtered_updates == {}
 
+# These tests do a real search (no _operation: test) because that operation
+# exits before the search and filtering logic runs.
+- name: search for all updates rejecting every category
+  win_updates:
+    category_names: '*'
+    reject_category_names: '*'
+    state: searched
+  register: search_reject_all
+
+- name: search for all updates rejecting a category alias
+  win_updates:
+    category_names: '*'
+    reject_category_names: SecurityUpdates
+    state: searched
+  register: search_reject_alias
+
+- name: search for all updates rejecting a full category name
+  win_updates:
+    category_names: '*'
+    reject_category_names: Security Updates
+    state: searched
+  register: search_reject_full
+
+- assert:
+    that:
+    - not search_reject_all is changed
+    - not search_reject_alias is changed
+    - not search_reject_full is changed
+    - not search_reject_all.reboot_required
+    - not search_reject_alias.reboot_required
+    - not search_reject_full.reboot_required
+    # a wildcard reject category filters out every update that was previously found
+    - search_reject_all.updates == {}
+    - search_reject_all.found_update_count == 0
+    - search_reject_all.filtered_updates|length
+      == search_sync.updates|length + search_sync.filtered_updates|length
+    # the remaining filtered updates (e.g. hidden) were all rejected by category
+    - search_reject_all.filtered_updates.values()|map(attribute='filtered_reasons')|flatten|unique|difference(['reject_category_names', 'hidden'])|list == []
+    # the category alias maps to the same full category string so both
+    # searches filter out the same updates
+    - search_reject_alias.updates == search_reject_full.updates
+    - search_reject_alias.found_update_count == search_reject_full.found_update_count
+    - search_reject_alias.filtered_updates == search_reject_full.filtered_updates
+
 - name: search updates - check mode
   win_updates:
     category_names:
