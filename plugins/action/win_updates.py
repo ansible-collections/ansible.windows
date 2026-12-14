@@ -654,6 +654,7 @@ class ActionModule(ActionBase):
         'skip_optional',
         'reboot_timeout',
         'reject_list',
+        'reject_category_names',
         'server_selection',
         'state',
         'maximum_retries_on_failed_updates',
