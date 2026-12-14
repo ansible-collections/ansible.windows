@@ -1,44 +1,44 @@
 - name: ensure WUA service is running
-  win_service:
+  ansible.windows.win_service:
     name: wuauserv
     state: started
     start_mode: manual
 
 - name: failure with invalid reboot value
-  win_updates:
+  ansible.windows.win_updates:
     reboot: test
   register: reboot_not_bool
   ignore_errors: yes
 
-- assert:
+- ansible.builtin.assert:
     that:
     - reboot_not_bool is failed
     - '"Invalid value given for ''reboot'': The value ''test'' is not a valid boolean" in reboot_not_bool.msg'
 
 - name: failure with reboot_timeout not an int
-  win_updates:
+  ansible.windows.win_updates:
     reboot_timeout: a
   register: reboot_timeout_not_int
   ignore_errors: yes
 
-- assert:
+- ansible.builtin.assert:
     that:
     - reboot_timeout_not_int is failed
     - '"Invalid value given for ''reboot_timeout''" in reboot_timeout_not_int.msg'
 
 - name: failure with maximum_retries_on_failed_updates not an int
-  win_updates:
+  ansible.windows.win_updates:
     maximum_retries_on_failed_updates: a
   register: maximum_retries_not_int
   ignore_errors: yes
 
-- assert:
+- ansible.builtin.assert:
     that:
     - maximum_retries_not_int is failed
     - '"Invalid value given for ''maximum_retries_on_failed_updates''" in maximum_retries_not_int.msg'
 
 - name: search updates with maximum_retries_on_failed_updates as a templated string
-  win_updates:
+  ansible.windows.win_updates:
     category_names: '*'
     state: searched
     maximum_retries_on_failed_updates: "{{ maximum_retries }}"
@@ -48,18 +48,18 @@
   register: maximum_retries_templated
   ignore_errors: yes
 
-- assert:
+- ansible.builtin.assert:
     that:
     - not maximum_retries_templated is failed
 
 - name: failure on async with reboot=True
-  win_updates:
+  ansible.windows.win_updates:
     reboot: True
   async: 60
   register: async_reboot_fail
   ignore_errors: yes
 
-- assert:
+- ansible.builtin.assert:
     that:
     - async_reboot_fail is failed
     - async_reboot_fail.msg == 'async is not supported for this task when reboot=yes'
@@ -69,19 +69,19 @@
 # the CI runs and avoid flaky failure due to the WUA service being unreliable
 # in CI.
 - name: expect failure when state is not a valid option
-  win_updates:
+  ansible.windows.win_updates:
     state: invalid
   register: invalid_state
   failed_when: "invalid_state.msg != 'value of state must be one of: installed, searched, downloaded. Got no match for: invalid'"
 
 - name: search for all updates
-  win_updates:
+  ansible.windows.win_updates:
     category_names: '*'
     state: searched
   register: search_sync
 
 - name: search for all updates with async
-  win_updates:
+  ansible.windows.win_updates:
     category_names: '*'
     state: searched
     _operation: test
@@ -89,7 +89,7 @@
   async: 60
 
 - name: search for all updates with become
-  win_updates:
+  ansible.windows.win_updates:
     category_names: '*'
     state: searched
     _operation: test
@@ -99,7 +99,7 @@
   become_user: SYSTEM
 
 - name: search for all updates with async and become
-  win_updates:
+  ansible.windows.win_updates:
     category_names: '*'
     state: searched
     _operation: test
@@ -109,7 +109,7 @@
   become_method: runas
   become_user: SYSTEM
 
-- assert:
+- ansible.builtin.assert:
     that:
     - not search_sync is changed
     - not search_async is changed
@@ -137,7 +137,7 @@
     - search_async_and_become.filtered_updates == {}
 
 - name: search updates - check mode
-  win_updates:
+  ansible.windows.win_updates:
     category_names:
     - CriticalUpdates
     - UpdateRollups
@@ -148,45 +148,45 @@
   check_mode: yes
 
 - name: check if log path is created - check mode
-  win_stat:
+  ansible.windows.win_stat:
     path: '{{ remote_tmp_dir }}\update.log'
   register: search_actual_check
 
-- assert:
+- ansible.builtin.assert:
     that:
     - not search_check is changed
     - not search_actual_check.stat.exists
 
 - name: Get current user SID
-  win_powershell:
+  ansible.windows.win_powershell:
     script: |
       $Ansible.Changed = $false
       [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
   register: current_sid
 
 - name: add current user to deny batch logon right
-  win_user_right:
+  ansible.windows.win_user_right:
     users: '{{ current_sid.output[0] }}'
     name: SeDenyBatchLogonRight
     action: add
 
 - block:
   - name: search for all updates without batch logon
-    win_updates:
+    ansible.windows.win_updates:
       category_names: '*'
       state: searched
       _operation: test
     register: search_sync
 
   - name: search for all updates with async without batch logon
-    win_updates:
+    ansible.windows.win_updates:
       category_names: '*'
       state: searched
       _operation: test
     register: search_async
     async: 60
 
-  - assert:
+  - ansible.builtin.assert:
       that:
       - not search_sync is changed
       - not search_async is changed
@@ -205,7 +205,7 @@
 
   always:
   - name: remove explicit deny batch logon right
-    win_user_right:
+    ansible.windows.win_user_right:
       users: '{{ current_sid.output[0] }}'
       name: SeDenyBatchLogonRight
       action: remove
