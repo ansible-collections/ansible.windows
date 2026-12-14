@@ -624,7 +624,7 @@ def test_connection_failures_during_poll(monkeypatch):
         assert u['installed']
 
     assert mock_warning.call_count == 1
-    assert mock_warning.mock_calls[0][1] == ('Unknown failure when polling update result - attempting to retry: connection error',)
+    assert mock_warning.mock_calls[0][1] == ('Unexpected failure when polling update result - attempting to retry: connection error',)
 
 
 def test_multiple_connection_failures_during_poll(monkeypatch):
@@ -641,10 +641,10 @@ def test_multiple_connection_failures_during_poll(monkeypatch):
 
     assert mock_warning.call_count == 12
     for idx in range(5):
-        assert mock_warning.mock_calls[idx][1] == ('Unknown failure when polling update result - attempting to retry: connection error',)
+        assert mock_warning.mock_calls[idx][1] == ('Unexpected failure when polling update result - attempting to retry: connection error',)
     assert mock_warning.mock_calls[5][1] == ('Unknown failure when polling update result - attempting to cancel task: connection error',)
     for idx in range(6, 11):
-        assert mock_warning.mock_calls[idx][1] == ('Unknown failure when cancelling update task - attempting to retry: connection error',)
+        assert mock_warning.mock_calls[idx][1] == ('Unexpected failure when cancelling update task - attempting to retry: connection error',)
     assert mock_warning.mock_calls[11][1] == ('Unknown failure when cancelling update task: connection error',)
 
     # Reset before each poll and cancel retry.
@@ -668,7 +668,7 @@ def test_wsman_fault_during_poll(monkeypatch):
     assert connection.reset.call_count == 1
     assert mock_warning.call_count == 1
     assert mock_warning.mock_calls[0][1] == (
-        'Unknown failure when polling update result - attempting to retry: Received a WSManFault message. (Code: 995)',
+        'Unexpected failure when polling update result - attempting to retry: Received a WSManFault message. (Code: 995)',
     )
 
 
@@ -688,7 +688,7 @@ def test_wsman_fault_during_cancel(monkeypatch):
     assert connection.reset.call_count == 1
     assert mock_warning.call_count == 1
     assert mock_warning.mock_calls[0][1] == (
-        'Unknown failure when cancelling update task - attempting to retry: Received a WSManFault message. (Code: 995)',
+        'Unexpected failure when cancelling update task - attempting to retry: Received a WSManFault message. (Code: 995)',
     )
 
 
