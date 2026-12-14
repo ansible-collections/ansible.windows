@@ -125,6 +125,9 @@ DOCUMENTATION:
       one can be found by the other.
     - O(state=latest) installs the newer version alongside the existing ones. Older versions stay installed,
       use O(state=absent) with O(version) to remove them.
+    - O(state=latest) does not compare against the installed versions. If the installed version is newer than anything
+      the repository has, for example a prerelease or a version that was pulled, the older version from the repository
+      is installed alongside it and the task reports a change.
     - In check mode, the returned C(versions) are the versions that are currently installed.
   extends_documentation_fragment:
     - ansible.builtin.action_common_attributes
