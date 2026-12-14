@@ -990,7 +990,7 @@ class ActionModule(ActionBase):
                     raise
 
                 action = "polling update result" if operation == "poll" else "cancelling update task"
-                display.warning("Connection failure when %s - attempting to retry: %s" % (action, to_text(e)))
+                display.warning("Unknown failure when %s - attempting to retry: %s" % (action, to_text(e)))
                 self._reset_connection(task_vars.get('inventory_hostname', None))
 
                 # Use exponential backoff with a max timeout, plus a little bit of randomness
