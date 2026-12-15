@@ -1,7 +1,7 @@
 # Copyright (c) 2020 Ansible Project
 # Simplified BSD License (see licenses/simplified_bsd.txt or https://opensource.org/licenses/BSD-2-Clause)
 
-#AnsibleRequires -CSharpUtil .Process
+#AnsibleRequires -CSharpUtil ansible_collections.ansible.windows.plugins.module_utils.Process
 
 Function Resolve-ExecutablePath {
     <#
