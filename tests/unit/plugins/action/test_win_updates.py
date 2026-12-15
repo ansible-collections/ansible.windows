@@ -8,9 +8,12 @@ import os
 import re
 from unittest.mock import MagicMock
 
+import yaml
+
 from ansible.errors import AnsibleConnectionFailure
 from ansible.playbook.task import Task
 from ansible_collections.ansible.windows.plugins.action import win_updates
+from ansible_collections.ansible.windows.plugins.modules import win_updates as win_updates_module
 
 # Some raw info on the updates in the test expectations
 UPDATE_INFO = {
@@ -779,3 +782,13 @@ def test_reissued_update(monkeypatch):
     assert actual['installed_update_count'] == 1
     assert actual['updates'][update_id]['installed']
     assert plugin._updates[update_id]['revision_number'] == 201
+
+
+def test_valid_args_covers_public_module_options():
+    """The action plugin rejects task args not in _VALID_ARGS so every public
+    module option must be present there. Internal options (prefixed with _)
+    are excluded as they are only set by the action plugin itself."""
+    doc = yaml.safe_load(win_updates_module.DOCUMENTATION)
+    public_options = {name for name in doc['options'] if not name.startswith('_')}
+
+    assert public_options <= set(win_updates.ActionModule._VALID_ARGS)
