@@ -49,7 +49,6 @@ RUN_ALL_PATHS = (
 # and would otherwise run every target.
 IGNORED_PREFIXES = (
     '.ansible-lint',
-    '.azure-pipelines/',
     '.git-blame-ignore-revs',
     '.vscode/',
     'codecov.yml',
