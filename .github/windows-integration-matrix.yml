@@ -1,0 +1,95 @@
+---
+# Test matrix for the Windows integration workflows, read by
+# .github/scripts/plan-integration.py.
+#
+# windows-integration.yml runs the targets affected by each pull request.
+# windows-integration-full.yml runs the full suite weekly.
+
+# The ansible-core version and Python version used by the combos.
+controller:
+  ansible: devel
+  python: "3.13"
+
+# The targets for each combo and ansible-core version are split across jobs
+# of at most this many targets.
+max_targets_per_job: 20
+
+# Windows host and connection combos. Combos with pull_request: true run the
+# affected targets on each pull request, every combo runs every target
+# weekly.
+combos:
+  - name: Server 2019 WinRM HTTP
+    windows: "2019"
+    connection: winrm+http
+    pull_request: true
+
+  - name: Server 2022 WinRM HTTPS
+    windows: "2022"
+    connection: winrm+https
+    pull_request: true
+
+  - name: Server 2022 PSRP HTTPS
+    windows: "2022"
+    connection: psrp+https
+    pull_request: true
+
+  - name: Server 2022 SSH Key
+    windows: "2022"
+    connection: ssh+key
+    pull_request: true
+
+  - name: Server 2025 PSRP HTTP
+    windows: "2025"
+    connection: psrp+http
+    pull_request: true
+
+  - name: Server 2025 SSH Key
+    windows: "2025"
+    connection: ssh+key
+    pull_request: true
+
+  - name: Server 2025 WinRM HTTP Pwsh 7.6
+    windows: "2025"
+    connection: winrm+http
+    powershell: "7.6"
+    pull_request: false
+
+  - name: Server 2025 PSRP HTTP Pwsh 7.6
+    windows: "2025"
+    connection: psrp+http
+    powershell: "7.6"
+    pull_request: false
+
+  - name: Server 2025 SSH Key Pwsh 7.6
+    windows: "2025"
+    connection: ssh+key
+    powershell: "7.6"
+    pull_request: false
+
+# Older ansible-core versions to test the controller side, mainly action
+# plugins, against. These run the targets matching the targets alias, the
+# affected ones on pull requests and all of them weekly.
+ansible_core:
+  name: Server 2022 PSRP HTTP
+  windows: "2022"
+  connection: psrp+http
+  targets: action_plugin/
+  versions:
+    # legacy: true is for ansible-core versions without --controller and
+    # --target support for Windows. These use the default connection for the
+    # Windows version instead of the connection above.
+    - ansible: "2.16"
+      python: "3.12"
+      legacy: true
+
+    - ansible: "2.18"
+      python: "3.13"
+
+    - ansible: "2.20"
+      python: "3.13"
+
+    - ansible: "2.21"
+      python: "3.13"
+
+    - ansible: "2.22"
+      python: "3.13"
