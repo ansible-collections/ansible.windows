@@ -1,0 +1,23 @@
+---
+# Keep the workflow name "Units": the SonarCloud workflow is triggered by name.
+name: Units
+
+on:
+  push:
+    branches:
+      - main
+      - stable-*
+  pull_request:
+  schedule:
+    - cron: "0 6 * * *"
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  units:
+    uses: eco-ansible-content/collections-standards/.github/workflows/units.yml@49c5370064753b62b01792f25473cf58b05b5d47

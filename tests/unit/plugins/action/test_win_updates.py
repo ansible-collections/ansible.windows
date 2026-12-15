@@ -8,9 +8,12 @@ import os
 import re
 from unittest.mock import MagicMock
 
+import yaml
+
 from ansible.errors import AnsibleConnectionFailure
 from ansible.playbook.task import Task
 from ansible_collections.ansible.windows.plugins.action import win_updates
+from ansible_collections.ansible.windows.plugins.modules import win_updates as win_updates_module
 
 # Some raw info on the updates in the test expectations
 UPDATE_INFO = {
@@ -116,6 +119,11 @@ class UpdateModuleMock:
                     yield AnsibleConnectionFailure("connection error")
                     continue
 
+                if line == b'FAILURE_WSMAN':
+                    # pypsrp exception raised as is by the psrp connection plugin
+                    yield Exception("Received a WSManFault message. (Code: 995)")
+                    continue
+
                 if not line:
                     if not output:
                         continue
@@ -165,13 +173,14 @@ def win_updates_init(task_args, async_val=0, check_mode=False, connection=None):
     return plugin
 
 
-def run_action(monkeypatch, test_id, task_vars, check_mode=False, poll_rc=0, poll_stderr=b'', poll_newline_separator=b'\n'):
+def run_action(monkeypatch, test_id, task_vars, check_mode=False, poll_rc=0, poll_stderr=b'', poll_newline_separator=b'\n',
+               connection=None):
     module_arg_return = task_vars.copy()
 
     plugin = win_updates_init(
         task_vars,
         check_mode=check_mode,
-        connection=MagicMock(),
+        connection=connection or MagicMock(),
     )
     execute_module = MagicMock()
     execute_module.side_effect = UpdateModuleMock(test_id, module_arg_return).__iter__()
@@ -578,6 +587,7 @@ def test_fail_install(monkeypatch):
 def test_connection_failures_during_poll(monkeypatch):
     mock_warning = MagicMock()
     monkeypatch.setattr(win_updates.display, "warning", mock_warning)
+    monkeypatch.setattr(win_updates.time, "sleep", MagicMock())
     actual = run_action(monkeypatch, 'poll_error1.txt', {
         'category_names': ['*'],
     })
@@ -617,23 +627,102 @@ def test_connection_failures_during_poll(monkeypatch):
         assert u['installed']
 
     assert mock_warning.call_count == 1
-    assert mock_warning.mock_calls[0][1] == ('Connection failure when polling update result - attempting to retry: connection error',)
+    assert mock_warning.mock_calls[0][1] == ('Unexpected failure when polling update result - attempting to retry: connection error',)
 
 
 def test_multiple_connection_failures_during_poll(monkeypatch):
     mock_warning = MagicMock()
     monkeypatch.setattr(win_updates.display, "warning", mock_warning)
+    monkeypatch.setattr(win_updates.time, "sleep", MagicMock())
+    connection = MagicMock()
     actual = run_action(monkeypatch, 'poll_error2.txt', {
         'category_names': ['*'],
-    })
+    }, connection=connection)
 
     assert actual['unreachable']
     assert actual['msg'] == 'connection error'
 
-    assert mock_warning.call_count == 3
-    assert mock_warning.mock_calls[0][1] == ('Connection failure when polling update result - attempting to retry: connection error',)
-    assert mock_warning.mock_calls[1][1] == ('Unknown failure when polling update result - attempting to cancel task: connection error',)
-    assert mock_warning.mock_calls[2][1] == ('Unknown failure when cancelling update task: connection error',)
+    assert mock_warning.call_count == 12
+    for idx in range(5):
+        assert mock_warning.mock_calls[idx][1] == ('Unexpected failure when polling update result - attempting to retry: connection error',)
+    assert mock_warning.mock_calls[5][1] == ('Unknown failure when polling update result - attempting to cancel task: connection error',)
+    for idx in range(6, 11):
+        assert mock_warning.mock_calls[idx][1] == ('Unexpected failure when cancelling update task - attempting to retry: connection error',)
+    assert mock_warning.mock_calls[11][1] == ('Unknown failure when cancelling update task: connection error',)
+
+    # Reset before each poll and cancel retry.
+    assert connection.reset.call_count == 10
+
+
+def test_wsman_fault_during_poll(monkeypatch):
+    mock_warning = MagicMock()
+    monkeypatch.setattr(win_updates.display, "warning", mock_warning)
+    monkeypatch.setattr(win_updates.time, "sleep", MagicMock())
+    connection = MagicMock()
+    actual = run_action(monkeypatch, 'poll_error3.txt', {
+        'category_names': ['*'],
+    }, connection=connection)
+
+    assert 'failed' not in actual
+    assert actual['changed']
+    assert actual['found_update_count'] == 3
+    assert actual['installed_update_count'] == 3
+
+    assert connection.reset.call_count == 1
+    assert mock_warning.call_count == 1
+    assert mock_warning.mock_calls[0][1] == (
+        'Unexpected failure when polling update result - attempting to retry: Received a WSManFault message. (Code: 995)',
+    )
+
+
+def test_wsman_fault_during_cancel(monkeypatch):
+    mock_warning = MagicMock()
+    monkeypatch.setattr(win_updates.display, "warning", mock_warning)
+    monkeypatch.setattr(win_updates.time, "sleep", MagicMock())
+    connection = MagicMock()
+    actual = run_action(monkeypatch, 'poll_error4.txt', {
+        'category_names': ['*'],
+    }, connection=connection)
+
+    assert 'failed' not in actual
+    assert actual['changed']
+    assert actual['installed_update_count'] == 3
+
+    assert connection.reset.call_count == 1
+    assert mock_warning.call_count == 1
+    assert mock_warning.mock_calls[0][1] == (
+        'Unexpected failure when cancelling update task - attempting to retry: Received a WSManFault message. (Code: 995)',
+    )
+
+
+def test_connection_closed_before_reset(monkeypatch):
+    monkeypatch.setattr(win_updates.time, "sleep", MagicMock())
+    connection = MagicMock()
+    actual = run_action(monkeypatch, 'poll_error3.txt', {
+        'category_names': ['*'],
+    }, connection=connection)
+
+    assert 'failed' not in actual
+    assert actual['installed_update_count'] == 3
+
+    # The old shell must be closed before reset() drops it.
+    assert [c[0] for c in connection.mock_calls if c[0] in ('close', 'reset')] == ['close', 'reset']
+
+
+def test_close_failure_does_not_stop_recovery(monkeypatch):
+    monkeypatch.setattr(win_updates.time, "sleep", MagicMock())
+    connection = MagicMock()
+    connection.close.side_effect = Exception("Received a WSManFault message. (Code: 1726)")
+    actual = run_action(monkeypatch, 'poll_error3.txt', {
+        'category_names': ['*'],
+    }, connection=connection)
+
+    assert 'failed' not in actual
+    assert actual['changed']
+    assert actual['installed_update_count'] == 3
+
+    assert connection.close.call_count == 1
+    assert connection.reset.call_count == 1
 
 
 def test_repeated_update(monkeypatch):
@@ -656,6 +745,79 @@ def test_repeated_update(monkeypatch):
     assert not actual['updates']['501ef1af-14f0-4cb5-aa9b-aa340b9f9d2a']['installed']
     assert actual['updates']['501ef1af-14f0-4cb5-aa9b-aa340b9f9d2a']['failure_hresult_code'] == -1
     assert actual['updates']['501ef1af-14f0-4cb5-aa9b-aa340b9f9d2a']['failure_msg'] == 'Unknown WUA HRESULT -1 (UNKNOWN 0xFFFFFFFF)'
+
+
+def test_maximum_retries_on_failed_updates_accepts_string(monkeypatch):
+    actual = run_action(monkeypatch, 'install_no_reboot.txt', {
+        'reject_list': ['KB2267602'],
+        'maximum_retries_on_failed_updates': '3',
+    })
+
+    assert not actual.get('failed', False)
+    assert actual['installed_update_count'] == 3
+
+
+def test_maximum_retries_on_failed_updates_string_preserves_loop_detection(monkeypatch):
+    reboot_mock = MagicMock()
+    reboot_mock.return_value = {'failed': False}
+    monkeypatch.setattr(win_updates, 'reboot_host', reboot_mock)
+
+    actual = run_action(monkeypatch, 'repeated_update.txt', {
+        'category_names': ['*'],
+        'reboot': True,
+        'maximum_retries_on_failed_updates': '1',
+    })
+
+    assert actual['failed']
+    assert 'An update loop was detected' in actual['msg']
+
+
+def test_maximum_retries_on_failed_updates_string_allows_retry(monkeypatch):
+    reboot_mock = MagicMock()
+    reboot_mock.return_value = {'failed': False}
+    monkeypatch.setattr(win_updates, 'reboot_host', reboot_mock)
+
+    update_id = '501ef1af-14f0-4cb5-aa9b-aa340b9f9d2a'
+
+    def update_result(revision_number, reboot_required=False):
+        result = win_updates.UpdateResult()
+        result.updates = {
+            update_id: {
+                'title': 'Windows Update',
+                'kb': [],
+                'categories': [],
+                'revision_number': revision_number,
+            },
+        }
+        result.selected_updates = {update_id}
+        result.install_results = {
+            update_id: {
+                'result_code': 2,
+                'reboot_required': reboot_required,
+                'hresult': 0,
+            },
+        }
+        result.changed = True
+        result.reboot_required = reboot_required
+        return result
+
+    update_results = iter([
+        update_result(200, reboot_required=True),
+        update_result(200),
+        win_updates.UpdateResult(),
+    ])
+    plugin = win_updates_init({
+        'category_names': ['*'],
+        'reboot': True,
+        'maximum_retries_on_failed_updates': '2',
+    })
+    monkeypatch.setattr(plugin, '_run_updates', lambda *args, **kwargs: next(update_results))
+
+    actual = plugin.run()
+
+    assert reboot_mock.call_count == 1
+    assert not actual.get('failed', False)
+    assert actual['installed_update_count'] == 1
 
 
 def test_reissued_update(monkeypatch):
@@ -706,3 +868,13 @@ def test_reissued_update(monkeypatch):
     assert actual['installed_update_count'] == 1
     assert actual['updates'][update_id]['installed']
     assert plugin._updates[update_id]['revision_number'] == 201
+
+
+def test_valid_args_covers_public_module_options():
+    """The action plugin rejects task args not in _VALID_ARGS so every public
+    module option must be present there. Internal options (prefixed with _)
+    are excluded as they are only set by the action plugin itself."""
+    doc = yaml.safe_load(win_updates_module.DOCUMENTATION)
+    public_options = {name for name in doc['options'] if not name.startswith('_')}
+
+    assert public_options <= set(win_updates.ActionModule._VALID_ARGS)
