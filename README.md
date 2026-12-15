@@ -1,6 +1,6 @@
 # Ansible Collection: ansible.windows
 
-[![Build Status](https://dev.azure.com/ansible/ansible.windows/_apis/build/status/CI?branchName=main)](https://dev.azure.com/ansible/ansible.windows/_build/latest?definitionId=24&branchName=main)
+[![Build Status](https://github.com/ansible-collections/ansible.windows/actions/workflows/windows-integration-full.yml/badge.svg?branch=main)](https://github.com/ansible-collections/ansible.windows/actions/workflows/windows-integration-full.yml)
 [![codecov](https://codecov.io/gh/ansible-collections/ansible.windows/branch/main/graph/badge.svg)](https://codecov.io/gh/ansible-collections/ansible.windows)
 
 The `ansible.windows` collection includes the core plugins supported by Ansible to help the management of Windows hosts.
