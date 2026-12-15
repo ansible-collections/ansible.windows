@@ -10,10 +10,13 @@ controller:
   ansible: devel
   python: "3.13"
 
+# The targets for each combo and ansible-core version are split across jobs
+# of at most this many targets.
+max_targets_per_job: 20
+
 # Windows host and connection combos. Combos with pull_request: true run the
-# affected targets on each pull request, every combo runs the full suite
-# weekly. Each combo runs every shippable/windows/groupN alias found in the
-# integration target aliases files.
+# affected targets on each pull request, every combo runs every target
+# weekly.
 combos:
   - name: Server 2019 WinRM HTTP
     windows: "2019"
@@ -64,13 +67,13 @@ combos:
     pull_request: false
 
 # Older ansible-core versions to test the controller side, mainly action
-# plugins, against. Pull requests run the affected action plugin targets on
-# each version, the weekly suite runs weekly_targets on each version.
+# plugins, against. These run the targets matching the targets alias, the
+# affected ones on pull requests and all of them weekly.
 ansible_core:
   name: Server 2022 PSRP HTTP
   windows: "2022"
   connection: psrp+http
-  weekly_targets: shippable/windows/group1/
+  targets: action_plugin/
   versions:
     # legacy: true is for ansible-core versions without --controller and
     # --target support for Windows. These use the default connection for the

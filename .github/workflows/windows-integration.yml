@@ -98,9 +98,7 @@ jobs:
           CONNECTION: ${{ matrix.connection }}
           POWERSHELL: ${{ matrix.powershell }}
           LEGACY: ${{ matrix.legacy }}
-        # Targets are passed explicitly, so --allow-unstable is needed for
-        # unstable targets that change detection selected.
-        run: .github/scripts/run-integration.sh --allow-unstable
+        run: .github/scripts/run-integration.sh
 
   # Used for branch protection, as the integration jobs are dynamic.
   integration-all-green:

@@ -2,19 +2,17 @@
 """Build the Windows integration test matrix.
 
 The combos and ansible-core versions are defined in
-.github/windows-integration-matrix.yml and the groups are read from the
-shippable/windows/groupN aliases of the integration targets.
+.github/windows-integration-matrix.yml.
 
 By default, ansible-test change detection selects the integration targets
-affected by a pull request, which are run on the pull request combos. Jobs
-are only emitted for groups that have targets to run. Affected action plugin
-targets also run on each older ansible-core version. The GitHub Actions CI
-provider in ansible-test does not support change detection, so the changed
-files are computed here with git and passed to ansible-test with
---changed-from.
+affected by a pull request, which are run on the pull request combos.
+Affected targets matching the ansible-core targets alias also run on each
+older ansible-core version. The GitHub Actions CI provider in ansible-test
+does not support change detection, so the changed files are computed here
+with git and passed to ansible-test with --changed-from.
 
-With --full, every group runs on every combo and the weekly targets run on
-each older ansible-core version.
+With --complete, every target runs on the pull request combos. With --full,
+every target runs on every combo.
 """
 
 from __future__ import annotations
@@ -22,9 +20,9 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import json
+import math
 import os
 import pathlib
-import re
 import subprocess
 import sys
 import tempfile
@@ -66,22 +64,19 @@ PLUGIN_UTILS_TARGETS = {
 }
 
 
+@dataclasses.dataclass(frozen=True)
+class Plan:
+    """The targets to run on the combos, and on the older ansible-core versions."""
+
+    description: str
+    targets: list[str]
+    ansible_core_targets: list[str]
+
+
 def load_config() -> dict[str, t.Any]:
     """Return the matrix config."""
     with open(MATRIX_CONFIG, encoding='utf-8') as fd:
         return yaml.safe_load(fd)
-
-
-def get_groups() -> list[int]:
-    """Return the shippable/windows groups used by the integration targets."""
-    groups = set()
-
-    for aliases in pathlib.Path(TARGETS_DIR).glob('*/aliases'):
-        for line in aliases.read_text(encoding='utf-8').splitlines():
-            if match := re.fullmatch(r'shippable/windows/group(\d+)', line.strip()):
-                groups.add(int(match.group(1)))
-
-    return sorted(groups)
 
 
 def get_action_targets() -> set[str]:
@@ -117,27 +112,18 @@ def map_path(path: str, action_targets: set[str]) -> list[str]:
     return [path]
 
 
-def list_targets(group: int, changed_from: str | None) -> list[str]:
-    """Return the targets ansible-test selects for the group."""
-    cmd = ['ansible-test', 'windows-integration', '--list-targets', f'shippable/windows/group{group}/']
+def list_targets(include: list[str], changed_from: str | None = None) -> list[str]:
+    """Return the targets ansible-test selects."""
+    cmd = ['ansible-test', 'windows-integration', '--list-targets', *include]
 
     if changed_from is not None:
         cmd.extend(['--changed-from', changed_from, '--allow-unstable-changed'])
 
-    # Warnings, such as "All targets skipped", go to stderr. Only targets
-    # are written to stdout.
+    # Warnings, such as "No tests found for detected changes", go to stderr.
+    # Only targets are written to stdout.
     output = subprocess.run(cmd, check=True, stdout=subprocess.PIPE, text=True).stdout
 
     return [target for target in output.splitlines() if target]
-
-
-@dataclasses.dataclass(frozen=True)
-class Plan:
-    """The targets to run for each group, and on the older ansible-core versions."""
-
-    description: str
-    targets_by_group: dict[int, list[str]]
-    ansible_core_targets: list[str]
 
 
 def write_changed_file(paths: list[str]) -> str:
@@ -148,8 +134,11 @@ def write_changed_file(paths: list[str]) -> str:
     return fd.name
 
 
-def detect_changes(args: argparse.Namespace, action_targets: set[str]) -> tuple[str | None, str]:
+def detect_changes(args: argparse.Namespace) -> tuple[str | None, str]:
     """Return the --changed-from file, or None to run all targets, and a description of the changes."""
+    if args.full:
+        return None, 'Running all targets on every combo.'
+
     if args.complete:
         return None, 'Change detection disabled, running all targets.'
 
@@ -158,83 +147,98 @@ def detect_changes(args: argparse.Namespace, action_targets: set[str]) -> tuple[
     if run_all := sorted(set(changed).intersection(RUN_ALL_PATHS)):
         return None, f'CI definition changed ({", ".join(run_all)}), running all targets.'
 
+    action_targets = get_action_targets()
     mapped = sorted({mapped for path in changed for mapped in map_path(path, action_targets)})
 
     return write_changed_file(mapped), f'Detected changes in {len(changed)} file(s), mapped to {len(mapped)} path(s).'
 
 
-def plan_pull_request(args: argparse.Namespace, groups: list[int]) -> Plan:
-    """Return the plan for the targets affected by a pull request."""
-    action_targets = get_action_targets()
-    changed_from, description = detect_changes(args, action_targets)
+def build_plan(args: argparse.Namespace, ansible_core: dict[str, t.Any]) -> Plan:
+    """Return the targets to run."""
+    changed_from, description = detect_changes(args)
 
     try:
-        targets_by_group = {group: list_targets(group, changed_from) for group in groups}
+        targets = list_targets([], changed_from)
     finally:
         if changed_from:
             os.unlink(changed_from)
 
-    affected = {target for targets in targets_by_group.values() for target in targets}
+    if not targets:
+        return Plan(description, [], [])
 
-    return Plan(description, targets_by_group, sorted(affected & action_targets))
+    ansible_core_targets = set(list_targets([ansible_core['targets']]))
 
-
-def plan_full(groups: list[int], ansible_core: dict[str, t.Any]) -> Plan:
-    """Return the plan for the full suite."""
-    return Plan(
-        'Running every group on every combo.',
-        {group: [f'shippable/windows/group{group}/'] for group in groups},
-        [ansible_core['weekly_targets']],
-    )
+    return Plan(description, targets, [target for target in targets if target in ansible_core_targets])
 
 
-def build_job(name: str, host: dict[str, t.Any], controller: dict[str, t.Any], targets: list[str]) -> dict[str, t.Any]:
-    """Return a matrix entry for run-integration.sh."""
-    ansible = controller['ansible']
-
-    return {
-        'name': name,
-        'windows': host['windows'],
-        'connection': host['connection'],
-        'powershell': host.get('powershell', ''),
-        'ansible_ref': ansible if ansible == 'devel' else f'stable-{ansible}',
-        'python': controller['python'],
-        'legacy': controller.get('legacy', False),
-        'targets': ' '.join(targets),
-    }
-
-
-def build_group_jobs(plan: Plan, combos: list[dict[str, t.Any]], controller: dict[str, t.Any]) -> list[dict[str, t.Any]]:
-    """Return a job for each combo and group with targets to run."""
-    return [
-        build_job(f'{combo["name"]} - group {group}', combo, controller, targets)
-        for group, targets in plan.targets_by_group.items() if targets
-        for combo in combos
-    ]
-
-
-def build_ansible_core_jobs(plan: Plan, ansible_core: dict[str, t.Any]) -> list[dict[str, t.Any]]:
-    """Return a job for each older ansible-core version, if there are targets to run."""
-    if not plan.ansible_core_targets:
+def split_targets(targets: list[str], max_targets: int) -> list[list[str]]:
+    """Split the targets into the fewest even chunks of at most max_targets."""
+    if not targets:
         return []
 
+    count = math.ceil(len(targets) / max_targets)
+
+    # Deal the targets out round-robin so neighbouring targets, which tend to
+    # be similar, are spread across the chunks.
+    return [targets[index::count] for index in range(count)]
+
+
+def build_jobs(
+    name: str,
+    host: dict[str, t.Any],
+    controller: dict[str, t.Any],
+    targets: list[str],
+    max_targets: int,
+) -> list[dict[str, t.Any]]:
+    """Return the matrix entries for run-integration.sh to run the targets."""
+    ansible = controller['ansible']
+    chunks = split_targets(targets, max_targets)
+
     return [
-        build_job(f'{ansible_core["name"]} - ansible-core {version["ansible"]}', ansible_core, version, plan.ansible_core_targets)
-        for version in ansible_core['versions']
+        {
+            'name': f'{name} - part {index}/{len(chunks)}' if len(chunks) > 1 else name,
+            'windows': host['windows'],
+            'connection': host['connection'],
+            'powershell': host.get('powershell', ''),
+            'ansible_ref': ansible if ansible == 'devel' else f'stable-{ansible}',
+            'python': controller['python'],
+            'legacy': controller.get('legacy', False),
+            'targets': ' '.join(chunk),
+        }
+        for index, chunk in enumerate(chunks, start=1)
     ]
+
+
+def build_matrix(plan: Plan, config: dict[str, t.Any], full: bool) -> list[dict[str, t.Any]]:
+    """Return the matrix entries for the plan."""
+    max_targets = config['max_targets_per_job']
+    ansible_core = config['ansible_core']
+    jobs = []
+
+    for combo in config['combos']:
+        if full or combo['pull_request']:
+            jobs.extend(build_jobs(combo['name'], combo, config['controller'], plan.targets, max_targets))
+
+    for version in ansible_core['versions']:
+        name = f'{ansible_core["name"]} - ansible-core {version["ansible"]}'
+        jobs.extend(build_jobs(name, ansible_core, version, plan.ansible_core_targets, max_targets))
+
+    return jobs
 
 
 def summarize(plan: Plan, ansible_core: dict[str, t.Any]) -> list[str]:
     """Return the job summary lines for the plan."""
     lines = ['## Windows integration plan', '', plan.description, '']
-    lines.extend(f'- group {group}: {", ".join(targets)}' for group, targets in plan.targets_by_group.items() if targets)
+
+    if not plan.targets:
+        lines.append('No integration targets affected by these changes.')
+        return lines
+
+    lines.append(f'- combos: {", ".join(plan.targets)}')
 
     if plan.ansible_core_targets:
         versions = [version['ansible'] for version in ansible_core['versions']]
         lines.append(f'- ansible-core {", ".join(versions)}: {", ".join(plan.ansible_core_targets)}')
-
-    if not any(plan.targets_by_group.values()):
-        lines.append('No integration targets affected by these changes.')
 
     return lines
 
@@ -266,7 +270,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument('--head', default='HEAD', help='head commit to detect changes to')
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--complete', action='store_true', help='disable change detection and run all targets on the pull request combos')
-    mode.add_argument('--full', action='store_true', help='run every group on every combo')
+    mode.add_argument('--full', action='store_true', help='run all targets on every combo')
     args = parser.parse_args()
 
     if not (args.complete or args.full or args.base):
@@ -278,15 +282,8 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     args = parse_args()
     config = load_config()
-    groups = get_groups()
-
-    if args.full:
-        plan = plan_full(groups, config['ansible_core'])
-    else:
-        plan = plan_pull_request(args, groups)
-
-    combos = [combo for combo in config['combos'] if args.full or combo['pull_request']]
-    jobs = build_group_jobs(plan, combos, config['controller']) + build_ansible_core_jobs(plan, config['ansible_core'])
+    plan = build_plan(args, config['ansible_core'])
+    jobs = build_matrix(plan, config, args.full)
 
     write_summary(summarize(plan, config['ansible_core']))
     write_github_output('matrix', json.dumps({'include': jobs}))
