@@ -6,7 +6,8 @@ name: Windows Integration Full
 
 on:
   schedule:
-    - cron: "0 6 * * 1"
+    # Sunday 03:00 UTC, which is Saturday 10 PM EST or 11 PM EDT.
+    - cron: "0 3 * * 0"
   workflow_dispatch:
 
 concurrency:

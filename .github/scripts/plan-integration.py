@@ -64,10 +64,19 @@ PLUGIN_UTILS_TARGETS = {
 
 
 @dataclasses.dataclass(frozen=True)
+class Changes:
+    """The changed paths, and the paths passed to ansible-test, or None to run all targets."""
+
+    description: str
+    changed: list[str] = dataclasses.field(default_factory=list)
+    mapped: list[str] | None = None
+
+
+@dataclasses.dataclass(frozen=True)
 class Plan:
     """The targets to run on the combos, and on the older ansible-core versions."""
 
-    description: str
+    changes: Changes
     targets: list[str]
     ansible_core_targets: list[str]
 
@@ -133,28 +142,29 @@ def write_changed_file(paths: list[str]) -> str:
     return fd.name
 
 
-def detect_changes(args: argparse.Namespace) -> tuple[str | None, str]:
-    """Return the --changed-from file, or None to run all targets, and a description of the changes."""
+def detect_changes(args: argparse.Namespace) -> Changes:
+    """Return the changes to select targets from."""
     if args.full:
-        return None, 'Running all targets on every combo.'
+        return Changes('Running all targets on every combo.')
 
     if args.complete:
-        return None, 'Change detection disabled, running all targets.'
+        return Changes('Change detection disabled, running all targets.')
 
     changed = get_changed_paths(args.base, args.head)
 
     if run_all := sorted(set(changed).intersection(RUN_ALL_PATHS)):
-        return None, f'CI definition changed ({", ".join(run_all)}), running all targets.'
+        return Changes(f'CI definition changed ({", ".join(run_all)}), running all targets.', changed)
 
     action_targets = get_action_targets()
     mapped = sorted({mapped for path in changed for mapped in map_path(path, action_targets)})
 
-    return write_changed_file(mapped), f'Detected changes in {len(changed)} file(s), mapped to {len(mapped)} path(s).'
+    return Changes(f'Detected changes in {len(changed)} file(s), mapped to {len(mapped)} path(s).', changed, mapped)
 
 
 def build_plan(args: argparse.Namespace, ansible_core: dict[str, t.Any]) -> Plan:
     """Return the targets to run."""
-    changed_from, description = detect_changes(args)
+    changes = detect_changes(args)
+    changed_from = write_changed_file(changes.mapped) if changes.mapped is not None else None
 
     try:
         targets = list_targets([], changed_from)
@@ -163,11 +173,11 @@ def build_plan(args: argparse.Namespace, ansible_core: dict[str, t.Any]) -> Plan
             os.unlink(changed_from)
 
     if not targets:
-        return Plan(description, [], [])
+        return Plan(changes, [], [])
 
     ansible_core_targets = set(list_targets([ansible_core['targets']]))
 
-    return Plan(description, targets, [target for target in targets if target in ansible_core_targets])
+    return Plan(changes, targets, [target for target in targets if target in ansible_core_targets])
 
 
 def split_targets(targets: list[str], max_targets: int) -> list[list[str]]:
@@ -225,19 +235,34 @@ def build_matrix(plan: Plan, config: dict[str, t.Any], full: bool) -> list[dict[
     return jobs
 
 
-def summarize(plan: Plan, ansible_core: dict[str, t.Any]) -> list[str]:
+def details(title: str, lines: list[str]) -> list[str]:
+    """Return the lines in a collapsed markdown section."""
+    return ['<details>', f'<summary>{title}</summary>', '', '```', *lines, '```', '', '</details>', '']
+
+
+def summarize(plan: Plan, ansible_core: dict[str, t.Any], jobs: list[dict[str, t.Any]]) -> list[str]:
     """Return the job summary lines for the plan."""
-    lines = ['## Windows integration plan', '', plan.description, '']
+    lines = ['## Windows integration plan', '', plan.changes.description, '']
 
     if not plan.targets:
-        lines.append('No integration targets affected by these changes.')
-        return lines
+        lines.extend(['No integration targets affected by these changes.', ''])
+    else:
+        lines.append(f'- combos: {", ".join(plan.targets)}')
 
-    lines.append(f'- combos: {", ".join(plan.targets)}')
+        if plan.ansible_core_targets:
+            versions = [version['ansible'] for version in ansible_core['versions']]
+            lines.append(f'- ansible-core {", ".join(versions)}: {", ".join(plan.ansible_core_targets)}')
 
-    if plan.ansible_core_targets:
-        versions = [version['ansible'] for version in ansible_core['versions']]
-        lines.append(f'- ansible-core {", ".join(versions)}: {", ".join(plan.ansible_core_targets)}')
+        lines.append('')
+
+    if plan.changes.changed:
+        lines.extend(details(f'Changed files ({len(plan.changes.changed)})', plan.changes.changed))
+
+    if plan.changes.mapped is not None:
+        lines.extend(details(f'Paths passed to ansible-test ({len(plan.changes.mapped)})', plan.changes.mapped))
+
+    if jobs:
+        lines.extend(details(f'Jobs ({len(jobs)})', [f'{job["name"]}: {job["targets"]}' for job in jobs]))
 
     return lines
 
@@ -252,14 +277,14 @@ def write_github_output(name: str, value: str) -> None:
 
 
 def write_summary(lines: list[str]) -> None:
-    """Write the job summary, or print it when not running in GitHub Actions."""
+    """Write the plan to the step log, and to the job summary when running in GitHub Actions."""
     text = '\n'.join(lines) + '\n'
+
+    print(text, file=sys.stderr)
 
     if summary_file := os.environ.get('GITHUB_STEP_SUMMARY'):
         with open(summary_file, 'a', encoding='utf-8') as fd:
             fd.write(text)
-    else:
-        print(text, file=sys.stderr)
 
 
 def parse_args() -> argparse.Namespace:
@@ -284,7 +309,7 @@ def main() -> None:
     plan = build_plan(args, config['ansible_core'])
     jobs = build_matrix(plan, config, args.full)
 
-    write_summary(summarize(plan, config['ansible_core']))
+    write_summary(summarize(plan, config['ansible_core'], jobs))
     write_github_output('matrix', json.dumps({'include': jobs}))
     write_github_output('has-tests', json.dumps(bool(jobs)))
 
