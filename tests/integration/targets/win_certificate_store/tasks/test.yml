@@ -1022,3 +1022,6 @@
       - export_capi_pfx_with_pass is changed
       - export_capi_pfx_with_pass.thumbprints == [certificat_using_capi_exportable.stdout_lines[0]]
       - export_capi_pfx_with_pass_result.stdout_lines[0] == "True"
+
+- name: Run friendly_name tests
+  ansible.builtin.include_tasks: friendly_name.yml
