@@ -478,6 +478,8 @@ try {
             if ($found_certs.Count -ne 0) {
                 foreach ($found_cert in $found_certs) {
                     if ($cert.HasPrivateKey -and -not $found_cert.HasPrivateKey) {
+                        # Because the thumbprint doesn't identify a private key, if the cert to import contains a PrivateKey
+                        # we have to update the existing cert, reimporting the cert + key.
                         $force_reimport = $True
                     }
                     if ($null -ne $friendly_name -and $found_cert.FriendlyName -ne $friendly_name) {

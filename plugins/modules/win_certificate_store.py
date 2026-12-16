@@ -120,7 +120,9 @@ options:
     default: der
   friendly_name:
     description:
-    - Specifies the friendly_name.
+    - Specify the friendly_name for the certificate.
+    - Names are treated as case insensitive.
+    - A PFX with intermediates or a chain.pem will set the same friendly name on all certs in it, and force-reimport any that differ.
     type: str
     version_added: '3.10.0'
 notes:
