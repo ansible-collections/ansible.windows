@@ -1,0 +1,221 @@
+---
+- name: import pfx certificate with friendly_name (check)
+  ansible.windows.win_certificate_store:
+    path: '{{ win_cert_dir }}\subj-cert-with-pass.pfx'
+    password: '{{ key_password }}'
+    store_location: CurrentUser
+    store_name: TrustedPeople
+    friendly_name: Test pfx Friendly Name
+    state: present
+  register: import_pfx_friendly_check
+  check_mode: yes
+
+- name: import pfx certificate with friendly_name
+  ansible.windows.win_certificate_store:
+    path: '{{ win_cert_dir }}\subj-cert-with-pass.pfx'
+    password: '{{ key_password }}'
+    store_location: CurrentUser
+    store_name: TrustedPeople
+    friendly_name: Test pfx Friendly Name
+    state: present
+  register: import_pfx_friendly
+
+- name: import pfx certificate with friendly_name (idempotent)
+  ansible.windows.win_certificate_store:
+    path: '{{ win_cert_dir }}\subj-cert-with-pass.pfx'
+    password: '{{ key_password }}'
+    store_location: CurrentUser
+    store_name: TrustedPeople
+    friendly_name: Test pfx Friendly Name
+    state: present
+  register: import_pfx_friendly_again
+
+- name: get friendly_name and private key status of imported pfx certificate
+  ansible.windows.win_shell: |
+    $cert = Get-ChildItem -Path Cert:\CurrentUser\TrustedPeople | Where-Object { $_.Thumbprint -eq "{{ subj_thumbprint }}" }
+    if ($cert) {
+      "$($cert.FriendlyName)|$($cert.HasPrivateKey)"
+    } else {
+      "__MISSING__|False"
+    }
+  register: import_pfx_friendly_result
+
+- name: assert results of import pfx certificate with friendly_name
+  ansible.builtin.assert:
+    that:
+      - import_pfx_friendly_check is changed
+      - import_pfx_friendly_check.thumbprints == [subj_thumbprint]
+      - import_pfx_friendly is changed
+      - import_pfx_friendly.thumbprints == [subj_thumbprint]
+      - not import_pfx_friendly_again is changed
+      - import_pfx_friendly_result.stdout_lines[0] == "Test pfx Friendly Name|True"
+
+- name: update friendly_name on existing pfx certificate (check)
+  ansible.windows.win_certificate_store:
+    path: '{{ win_cert_dir }}\subj-cert-with-pass.pfx'
+    password: '{{ key_password }}'
+    store_location: CurrentUser
+    store_name: TrustedPeople
+    friendly_name: Updated pfx Friendly Name
+    state: present
+  register: update_pfx_friendly_check
+  check_mode: yes
+
+- name: update friendly_name on existing pfx certificate
+  ansible.windows.win_certificate_store:
+    path: '{{ win_cert_dir }}\subj-cert-with-pass.pfx'
+    password: '{{ key_password }}'
+    store_location: CurrentUser
+    store_name: TrustedPeople
+    friendly_name: Updated pfx Friendly Name
+    state: present
+  register: update_pfx_friendly
+
+- name: update friendly_name on existing pfx certificate (idempotent)
+  ansible.windows.win_certificate_store:
+    path: '{{ win_cert_dir }}\subj-cert-with-pass.pfx'
+    password: '{{ key_password }}'
+    store_location: CurrentUser
+    store_name: TrustedPeople
+    friendly_name: Updated pfx Friendly Name
+    state: present
+  register: update_pfx_friendly_again
+
+- name: get friendly_name and private key status of updated pfx certificate
+  ansible.windows.win_shell: |
+    $cert = Get-ChildItem -Path Cert:\CurrentUser\TrustedPeople | Where-Object { $_.Thumbprint -eq "{{ subj_thumbprint }}" }
+    if ($cert) {
+      "$($cert.FriendlyName)|$($cert.HasPrivateKey)"
+    } else {
+      "__MISSING__|False"
+    }
+  register: update_pfx_friendly_result
+
+- name: assert results of update friendly_name on pfx certificate
+  ansible.builtin.assert:
+    that:
+      - update_pfx_friendly_check is changed
+      - update_pfx_friendly_check.thumbprints == [subj_thumbprint]
+      - update_pfx_friendly is changed
+      - update_pfx_friendly.thumbprints == [subj_thumbprint]
+      - not update_pfx_friendly_again is changed
+      - update_pfx_friendly_result.stdout_lines[0] == "Updated pfx Friendly Name|True"
+
+- name: remove test pfx certificate
+  ansible.windows.win_certificate_store:
+    thumbprint: '{{ subj_thumbprint }}'
+    store_location: CurrentUser
+    store_name: TrustedPeople
+    state: absent
+
+- name: ensure certificate is not in the store before the friendly_name tests
+  ansible.windows.win_certificate_store:
+    thumbprint: "{{ subj_thumbprint }}"
+    state: absent
+
+- name: import pem certificate with friendly_name (check)
+  ansible.windows.win_certificate_store:
+    path: '{{win_cert_dir}}\subj-cert.pem'
+    friendly_name: Test pem Friendly Name
+    state: present
+  register: import_pem_friendly_check
+  check_mode: yes
+
+- name: import pem certificate with friendly_name
+  ansible.windows.win_certificate_store:
+    path: '{{win_cert_dir}}\subj-cert.pem'
+    friendly_name: Test pem Friendly Name
+    state: present
+  register: import_pem_friendly
+
+- name: import pem certificate with friendly_name (idempotent)
+  ansible.windows.win_certificate_store:
+    path: '{{win_cert_dir}}\subj-cert.pem'
+    friendly_name: Test pem Friendly Name
+    state: present
+  register: import_pem_friendly_again
+
+- name: get result of import pem certificate with friendly_name
+  ansible.windows.win_shell: |
+    $cert = Get-ChildItem -Path Cert:\LocalMachine\My | Where-Object { $_.Thumbprint -eq "{{subj_thumbprint}}" }
+    if ($cert) { $cert.FriendlyName } else { "__MISSING__" }
+  register: import_pem_friendly_result
+
+- name: assert results of import pem certificate with friendly_name
+  ansible.builtin.assert:
+    that:
+      - import_pem_friendly_check is changed
+      - import_pem_friendly_check.thumbprints == [subj_thumbprint]
+      - import_pem_friendly is changed
+      - import_pem_friendly.thumbprints == [subj_thumbprint]
+      - not import_pem_friendly_again is changed
+      - import_pem_friendly_result.stdout_lines[0] == "Test pem Friendly Name"
+
+- name: update friendly_name on existing certificate (check)
+  ansible.windows.win_certificate_store:
+    path: '{{win_cert_dir}}\subj-cert.pem'
+    friendly_name: Updated pem Friendly Name
+    state: present
+  register: update_pem_friendly_check
+  check_mode: yes
+
+- name: update friendly_name on existing certificate
+  ansible.windows.win_certificate_store:
+    path: '{{win_cert_dir}}\subj-cert.pem'
+    friendly_name: Updated pem Friendly Name
+    state: present
+  register: update_pem_friendly
+
+- name: update friendly_name on existing certificate (idempotent)
+  ansible.windows.win_certificate_store:
+    path: '{{win_cert_dir}}\subj-cert.pem'
+    friendly_name: Updated pem Friendly Name
+    state: present
+  register: update_pem_friendly_again
+
+- name: get result of updated friendly_name
+  ansible.windows.win_shell: |
+    $cert = Get-ChildItem -Path Cert:\LocalMachine\My | Where-Object { $_.Thumbprint -eq "{{subj_thumbprint}}" }
+    if ($cert) { $cert.FriendlyName } else { "__MISSING__" }
+  register: update_pem_friendly_result
+
+- name: assert results of updated friendly_name
+  ansible.builtin.assert:
+    that:
+      - update_pem_friendly_check is changed
+      - update_pem_friendly_check.thumbprints == [subj_thumbprint]
+      - update_pem_friendly is changed
+      - update_pem_friendly.thumbprints == [subj_thumbprint]
+      - not update_pem_friendly_again is changed
+      - update_pem_friendly_result.stdout_lines[0] == "Updated pem Friendly Name"
+
+- name: import pem certificate without friendly_name (check)
+  ansible.windows.win_certificate_store:
+    path: '{{win_cert_dir}}\subj-cert.pem'
+    state: present
+  register: import_pem_without_friendly_check
+  check_mode: yes
+
+- name: import pem certificate without friendly_name
+  ansible.windows.win_certificate_store:
+    path: '{{win_cert_dir}}\subj-cert.pem'
+    state: present
+  register: import_pem_without_friendly
+
+- name: get result of import without friendly_name
+  ansible.windows.win_shell: |
+    $cert = Get-ChildItem -Path Cert:\LocalMachine\My | Where-Object { $_.Thumbprint -eq "{{subj_thumbprint}}" }
+    if ($cert) { $cert.FriendlyName } else { "__MISSING__" }
+  register: import_pem_without_friendly_result
+
+- name: assert existing friendly_name is kept when the option is not set
+  ansible.builtin.assert:
+    that:
+      - not import_pem_without_friendly_check is changed
+      - not import_pem_without_friendly is changed
+      - import_pem_without_friendly_result.stdout_lines[0] == "Updated pem Friendly Name"
+
+- name: remove test certificate after friendly_name tests
+  ansible.windows.win_certificate_store:
+    thumbprint: '{{subj_thumbprint}}'
+    state: absent
