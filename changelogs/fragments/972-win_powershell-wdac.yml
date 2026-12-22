@@ -1,6 +1,0 @@
-bugfixes:
-  - >-
-    win_powershell - Only force Constrained Language Mode when the App Control
-    lockdown policy is ``Enforce``, so audit mode no longer fails scripts that
-    Windows itself allows
-    (https://github.com/ansible-collections/ansible.windows/issues/972).

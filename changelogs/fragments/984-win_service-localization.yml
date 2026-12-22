@@ -1,5 +1,0 @@
-bugfixes:
-  - >-
-    win_service - Use fixed account names for ``LocalService`` and
-    ``NetworkService`` on non-English Windows systems
-    (https://github.com/ansible-collections/ansible.windows/issues/984).
