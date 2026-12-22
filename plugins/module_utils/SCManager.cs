@@ -747,10 +747,13 @@ namespace ansible_collections.ansible.windows.plugins.module_utils.SCManager
                     if (serviceAccounts.Contains(accountSid.Value) || accountSplit[1].EndsWith("$"))
                         pass = "";
 
-                    // The SYSTEM account uses this special string to specify that account otherwise use the original
-                    // NTAccount value in case it is in a custom format (not Netlogon) for a reason.
+                    // Windows requires fixed names for built-in service accounts in all languages.
                     if (accountSid.Value == serviceAccounts[0])
                         startName = "LocalSystem";
+                    else if (accountSid.Value == serviceAccounts[1])
+                        startName = @"NT AUTHORITY\LocalService";
+                    else if (accountSid.Value == serviceAccounts[2])
+                        startName = @"NT AUTHORITY\NetworkService";
                     else
                         startName = value.Translate(typeof(NTAccount)).Value;
                 }

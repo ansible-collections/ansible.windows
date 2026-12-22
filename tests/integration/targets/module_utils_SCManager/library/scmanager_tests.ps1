@@ -436,10 +436,9 @@ $tests = [Ordered]@{
     "Modify Account - service account" = {
         $systemSid = [System.Security.Principal.SecurityIdentifier]'S-1-5-18'
         $systemName = $systemSid.Translate([System.Security.Principal.NTAccount])
-        $localSid = [System.Security.Principal.SecurityIdentifier]'S-1-5-19'
-        $localName = $localSid.Translate([System.Security.Principal.NTAccount])
+        $localName = [System.Security.Principal.NTAccount]'NT AUTHORITY\LocalService'
         $networkSid = [System.Security.Principal.SecurityIdentifier]'S-1-5-20'
-        $networkName = $networkSid.Translate([System.Security.Principal.NTAccount])
+        $networkName = [System.Security.Principal.NTAccount]'NT AUTHORITY\NetworkService'
 
         $service = New-Object -TypeName Ansible.Windows.SCManager.Service -ArgumentList $serviceName
         $service.Account = $networkSid
