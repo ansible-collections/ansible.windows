@@ -1,4 +1,0 @@
-bugfixes:
-  - >-
-    win_updates - fix a cancellation race that could leave the background worker running at high CPU after the update task completes
-    (https://github.com/ansible-collections/ansible.windows/issues/976).

@@ -978,6 +978,56 @@ releases:
     - win_package.yml
     - win_powershell-path.yml
     release_date: '2025-05-27'
+  3.10.0:
+    changes:
+      bugfixes:
+      - win_powershell - Only force Constrained Language Mode when the App Control
+        lockdown policy is ``Enforce``, so audit mode no longer fails scripts that
+        Windows itself allows (https://github.com/ansible-collections/ansible.windows/issues/972).
+      - win_service - Use fixed account names for ``LocalService`` and ``NetworkService``
+        on non-English Windows systems (https://github.com/ansible-collections/ansible.windows/issues/984).
+      - win_updates - Reset the connection and retry polling the update progress and
+        cancelling the update task on any connection error, like a WSMan fault raised
+        by the ``psrp`` or ``winrm`` connection plugin, instead of failing and leaving
+        the update task running on the host - https://github.com/ansible-collections/ansible.windows/issues/970
+      - win_updates - Validate ``maximum_retries_on_failed_updates`` as an integer
+        before comparing it with the retry counter.
+      - win_updates - fix a cancellation race that could leave the background worker
+        running at high CPU after the update task completes (https://github.com/ansible-collections/ansible.windows/issues/976).
+      minor_changes:
+      - win_certificate_store - Added the ``friendly_name`` option to set the friendly
+        name of a certificate when importing or updating it.
+      - win_updates - Add the ``reject_category_names`` option to reject updates that
+        belong to a specific category even if they also match a category in ``category_names``.
+    fragments:
+    - 969-win_updates-reject_category_names.yml
+    - 972-win_powershell-wdac.yml
+    - 984-win_service-localization.yml
+    - bugfix-win-updates-max-retries-type.yml
+    - win_certificate_store-friendly_name.yml
+    - win_updates-cancel-race.yml
+    - win_updates-poll-transport-loss.yml
+    modules:
+    - description: Gather disk, partition, and volume information on Windows
+      name: win_disk_info
+      namespace: ''
+    - description: Get Windows Server DNS records
+      name: win_dns_record_info
+      namespace: ''
+    - description: Formats an existing volume or a new volume on an existing partition
+        on Windows
+      name: win_format
+      namespace: ''
+    - description: Gather information about Windows volumes
+      name: win_format_info
+      namespace: ''
+    - description: Creates, changes and removes partitions on Windows Server
+      name: win_partition
+      namespace: ''
+    - description: Gather information about Windows disk partitions
+      name: win_partition_info
+      namespace: ''
+    release_date: '2026-12-22'
   3.2.0:
     changes:
       bugfixes:
@@ -1279,7 +1329,8 @@ releases:
     release_date: '2026-10-20'
   3.9.2:
     changes:
-      release_summary: Release summary for v3.9.2,  It's a copy of 3.9.0/1 but with the tags being aligned.
+      release_summary: Release summary for v3.9.2,  It's a copy of 3.9.0/1 but with
+        the tags being aligned.
     fragments:
     - release-summary.yml
     release_date: '2026-10-21'
