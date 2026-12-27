@@ -1,0 +1,5 @@
+bugfixes:
+  - >-
+    win_initialize_disk - Refresh the disk state after bringing a disk online or removing write protection
+    to prevent initialization failures and skipped initialization
+    (https://github.com/ansible-collections/ansible.windows/issues/988).

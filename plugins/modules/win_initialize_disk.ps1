@@ -67,7 +67,7 @@ function Initialize-AnsibleDisk {
         $PartitionStyle
     )
 
-    if ($AnsibleDisk.IsReadOnly) {
+    if ($AnsibleDisk.IsReadOnly -and -not ($module.CheckMode -and $bring_online)) {
         $module.FailJson("Unable to initialize disk as it is read-only")
     }
 
@@ -103,23 +103,37 @@ function Set-AnsibleDiskOnline {
         $BringOnline
     )
 
-    if ($BringOnline -And -Not $module.CheckMode) {
-        if ($AnsibleDisk.IsOffline) {
-            Set-Disk -Number $AnsibleDisk.Number -IsOffline:$false
-        }
-
-        if ($AnsibleDisk.IsReadOnly) {
-            Set-Disk -Number $AnsibleDisk.Number -IsReadOnly:$false
-        }
+    if (-not $BringOnline -or (-not $AnsibleDisk.IsOffline -and -not $AnsibleDisk.IsReadOnly)) {
+        return $AnsibleDisk
     }
+
+    $module.Result.changed = $true
+    if ($module.CheckMode) {
+        return $AnsibleDisk
+    }
+
+    if ($AnsibleDisk.IsOffline) {
+        Set-Disk -Number $AnsibleDisk.Number -IsOffline:$false -ErrorAction Stop
+    }
+    if ($AnsibleDisk.IsReadOnly) {
+        Set-Disk -Number $AnsibleDisk.Number -IsReadOnly:$false -ErrorAction Stop
+    }
+
+    $disk = Get-AnsibleDisk -DiskNumber $AnsibleDisk.Number
+    if ($disk.IsOffline -or $disk.IsReadOnly) {
+        $module.FailJson("Disk $($disk.Number) is still offline or read-only")
+    }
+    return $disk
 }
 
 $ansible_disk = Get-AnsibleDisk -DiskNumber $disk_number -UniqueId $uniqueid -Path $path
 $ansible_part_style = $ansible_disk.PartitionStyle.ToString()
 
 if (("RAW" -eq $ansible_part_style) -Or ("Offline" -eq $ansible_disk.OperationalStatus)) {
-    Set-AnsibleDiskOnline -AnsibleDisk $ansible_disk -BringOnline $bring_online
-    Initialize-AnsibleDisk -AnsibleDisk $ansible_disk -PartitionStyle $partition_style
+    $ansible_disk = Set-AnsibleDiskOnline -AnsibleDisk $ansible_disk -BringOnline $bring_online
+    if ($ansible_disk.PartitionStyle.ToString() -eq 'RAW') {
+        Initialize-AnsibleDisk -AnsibleDisk $ansible_disk -PartitionStyle $partition_style
+    }
 }
 else {
     if (($ansible_part_style -ne $partition_style.ToUpper()) -And -Not $force_init) {
@@ -130,7 +144,7 @@ else {
         $module.FailJson($msg)
     }
     elseif ($force_init) {
-        Set-AnsibleDiskOnline -AnsibleDisk $ansible_disk -BringOnline $bring_online
+        $ansible_disk = Set-AnsibleDiskOnline -AnsibleDisk $ansible_disk -BringOnline $bring_online
         Clear-AnsibleDisk -AnsibleDisk $ansible_disk
         if ($bring_online) {
             Initialize-AnsibleDisk -AnsibleDisk $ansible_disk -PartitionStyle $partition_style
