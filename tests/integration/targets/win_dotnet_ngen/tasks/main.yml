@@ -1,0 +1,29 @@
+---
+- name: Run NGen in check mode
+  ansible.windows.win_dotnet_ngen:
+  check_mode: true
+  register: ngen_check
+
+- name: Assert NGen check-mode result
+  ansible.builtin.assert:
+    that:
+      - ngen_check is changed
+      - ngen_check.dotnet_ngen_update_exit_code == 0
+      - ngen_check.dotnet_ngen_eqi_exit_code == 0
+      - ngen_check.dotnet_ngen64_update_exit_code == 0
+      - ngen_check.dotnet_ngen64_eqi_exit_code == 0
+
+- name: Run NGen normally
+  ansible.windows.win_dotnet_ngen:
+  register: ngen_normal
+  when: not ansible_check_mode
+
+- name: Assert NGen normal result
+  ansible.builtin.assert:
+    that:
+      - ngen_normal is changed
+      - ngen_normal.dotnet_ngen_update_exit_code == 0
+      - ngen_normal.dotnet_ngen_eqi_exit_code == 0
+      - ngen_normal.dotnet_ngen64_update_exit_code == 0
+      - ngen_normal.dotnet_ngen64_eqi_exit_code == 0
+  when: not ansible_check_mode
