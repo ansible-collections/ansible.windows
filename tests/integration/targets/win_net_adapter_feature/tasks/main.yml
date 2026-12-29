@@ -1,0 +1,161 @@
+---
+- name: Create a second owned dummy network adapter device
+  win_device:
+    path: '%WinDir%\Inf\netloop.inf'
+    hardware_id: '*msloop'
+    state: present
+  register: win_net_adapter_feature_device_2_raw
+
+- name: Prepare and test network adapter bindings with guaranteed cleanup
+  block:
+    - name: Resolve the second owned network adapter name
+      ansible.windows.win_powershell:
+        script: |
+          [CmdletBinding(SupportsShouldProcess)]
+          param (
+              [Parameter(Mandatory = $true)]
+              [string]
+              $DeviceName
+          )
+
+          $adapter = Get-CimInstance -ClassName Win32_NetworkAdapter -Filter "Name='$DeviceName'"
+          if ($null -eq $adapter) {
+              throw "No Win32_NetworkAdapter was found for device '$DeviceName'."
+          }
+          if ([string]::IsNullOrWhiteSpace($adapter.NetConnectionID)) {
+              throw "Network adapter device '$DeviceName' does not have a connection ID."
+          }
+
+          $Ansible.Changed = $false
+          $Ansible.Result = @{
+              name = [string]$adapter.NetConnectionID
+          }
+        parameters:
+          DeviceName: '{{ win_net_adapter_feature_device_2_raw.name }}'
+        error_action: stop
+      register: win_net_adapter_feature_adapter_2_raw
+
+    - name: Record the second owned network adapter name
+      ansible.builtin.set_fact:
+        win_net_adapter_feature_adapter_1: '{{ network_adapter_name }}'
+        win_net_adapter_feature_adapter_2: '{{ win_net_adapter_feature_adapter_2_raw.result.name }}'
+
+    - name: Verify the first owned adapter exposes IPv4 and IPv6
+      ansible.windows.win_powershell:
+        path: files/get_binding_state.ps1
+        parameters:
+          AdapterName:
+            - '{{ win_net_adapter_feature_adapter_1 }}'
+          ComponentId:
+            - ms_tcpip
+            - ms_tcpip6
+        error_action: stop
+      register: win_net_adapter_feature_adapter_1_initial_bindings
+
+    - name: Assert the first owned adapter exposes IPv4 and IPv6
+      ansible.builtin.assert:
+        that:
+          - win_net_adapter_feature_adapter_1_initial_bindings is not changed
+          - win_net_adapter_feature_adapter_1_initial_bindings.result.bindings | length == 2
+
+    - name: Verify the second owned adapter exposes IPv6
+      ansible.windows.win_powershell:
+        path: files/get_binding_state.ps1
+        parameters:
+          AdapterName:
+            - '{{ win_net_adapter_feature_adapter_2 }}'
+          ComponentId:
+            - ms_tcpip6
+        error_action: stop
+      register: win_net_adapter_feature_adapter_2_initial_bindings
+
+    - name: Assert the second owned adapter exposes IPv6
+      ansible.builtin.assert:
+        that:
+          - win_net_adapter_feature_adapter_2_initial_bindings is not changed
+          - win_net_adapter_feature_adapter_2_initial_bindings.result.bindings | length == 1
+
+    - name: Place the first owned adapter bindings in a known disabled state
+      ansible.windows.win_net_adapter_feature:
+        interface: '{{ win_net_adapter_feature_adapter_1 }}'
+        state: disabled
+        component_id:
+          - ms_tcpip
+          - ms_tcpip6
+      register: win_net_adapter_feature_disable_baseline_1
+
+    - name: Place the second owned adapter IPv6 binding in a known disabled state
+      ansible.windows.win_net_adapter_feature:
+        interface: '{{ win_net_adapter_feature_adapter_2 }}'
+        state: disabled
+        component_id: ms_tcpip6
+      register: win_net_adapter_feature_disable_baseline_2
+
+    - name: Read the disabled baseline state for the first adapter
+      ansible.windows.win_powershell:
+        path: files/get_binding_state.ps1
+        parameters:
+          AdapterName:
+            - '{{ win_net_adapter_feature_adapter_1 }}'
+          ComponentId:
+            - ms_tcpip
+            - ms_tcpip6
+        error_action: stop
+      register: win_net_adapter_feature_baseline_state_1
+
+    - name: Read the disabled baseline state for the second adapter
+      ansible.windows.win_powershell:
+        path: files/get_binding_state.ps1
+        parameters:
+          AdapterName:
+            - '{{ win_net_adapter_feature_adapter_2 }}'
+          ComponentId:
+            - ms_tcpip6
+        error_action: stop
+      register: win_net_adapter_feature_baseline_state_2
+
+    - name: Assert the disabled baseline state
+      ansible.builtin.assert:
+        that:
+          - win_net_adapter_feature_disable_baseline_1.bindings | length == 2
+          - win_net_adapter_feature_disable_baseline_2.bindings | length == 1
+          - win_net_adapter_feature_baseline_state_1 is not changed
+          - win_net_adapter_feature_baseline_state_1.result.bindings
+            | selectattr('enabled', 'equalto', false) | list | length == 2
+          - win_net_adapter_feature_baseline_state_2 is not changed
+          - win_net_adapter_feature_baseline_state_2.result.bindings
+            | selectattr('enabled', 'equalto', false) | list | length == 1
+
+    - name: Run the win_net_adapter_feature test sequence
+      ansible.builtin.import_tasks: tests.yml
+
+  always:
+    - name: Remove the second owned dummy network adapter device
+      win_device:
+        name: '{{ win_net_adapter_feature_device_2_raw.name }}'
+        state: absent
+      ignore_errors: true
+
+    # Also remove and verify the dependency-owned device now, rather than waiting for the role handler.
+    - name: Remove the dependency-owned dummy network adapter device
+      win_device:
+        name: '{{ network_device_name_raw.name }}'
+        state: absent
+      ignore_errors: true
+
+    - name: Verify both dummy network adapter devices were removed
+      ansible.windows.win_powershell:
+        error_action: stop
+        script: |
+          $Ansible.Changed = $false
+          $names = @(
+              '{{ network_device_name_raw.name }}',
+              '{{ win_net_adapter_feature_device_2_raw.name }}'
+          )
+          $existing = @(Get-CimInstance -ClassName Win32_NetworkAdapter | Where-Object { $names -contains $_.Name })
+          $Ansible.Result = @{
+              existing = @($existing | ForEach-Object { $_.Name })
+          }
+          if ($existing.Count -gt 0) {
+              $Ansible.Failed = $true
+          }

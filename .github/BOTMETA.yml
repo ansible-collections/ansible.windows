@@ -63,6 +63,8 @@ files:
     authors: riponbanik
   $modules/win_inf_printer_driver.py:
     authors: ch0nx nsjoseph daBONDi
+  $modules/win_net_adapter_feature.py:
+    authors: jirolin
   $modules/win_optional_feature.py:
     authors: rcanderson23
   $modules/win_netbios.py:
