@@ -1,29 +1,75 @@
 ---
-- name: Run NGen in check mode
-  ansible.windows.win_dotnet_ngen:
-  check_mode: true
-  register: ngen_check
+- name: Create temporary directory for NGen failure tests
+  ansible.windows.win_tempfile:
+    state: directory
+    suffix: win_dotnet_ngen
+  register: ngen_test_tmpdir
 
-- name: Assert NGen check-mode result
-  ansible.builtin.assert:
-    that:
-      - ngen_check is changed
-      - ngen_check.dotnet_ngen_update_exit_code == 0
-      - ngen_check.dotnet_ngen_eqi_exit_code == 0
-      - ngen_check.dotnet_ngen64_update_exit_code == 0
-      - ngen_check.dotnet_ngen64_eqi_exit_code == 0
+- name: Prepare and test NGen
+  block:
+    - name: Get the Windows directory
+      ansible.windows.win_powershell:
+        script: $env:windir
+      register: ngen_windir_result
 
-- name: Run NGen normally
-  ansible.windows.win_dotnet_ngen:
-  register: ngen_normal
-  when: not ansible_check_mode
+    - name: Store the Windows directory
+      ansible.builtin.set_fact:
+        ngen_windir: "{{ ngen_windir_result.output[0] }}"
 
-- name: Assert NGen normal result
-  ansible.builtin.assert:
-    that:
-      - ngen_normal is changed
-      - ngen_normal.dotnet_ngen_update_exit_code == 0
-      - ngen_normal.dotnet_ngen_eqi_exit_code == 0
-      - ngen_normal.dotnet_ngen64_update_exit_code == 0
-      - ngen_normal.dotnet_ngen64_eqi_exit_code == 0
-  when: not ansible_check_mode
+    - name: Check for the 32-bit NGen executable
+      ansible.windows.win_stat:
+        path: "{{ ngen_windir }}\\Microsoft.NET\\Framework\\v4.0.30319\\ngen.exe"
+      register: ngen_x86_stat
+
+    - name: Check for the 64-bit NGen executable
+      ansible.windows.win_stat:
+        path: "{{ ngen_windir }}\\Microsoft.NET\\Framework64\\v4.0.30319\\ngen.exe"
+      register: ngen_x64_stat
+
+    - name: Create the missing NGen environment
+      ansible.windows.win_file:
+        path: "{{ ngen_test_tmpdir.path }}\\missing"
+        state: directory
+
+    - name: Create the invalid NGen executable directory
+      ansible.windows.win_file:
+        path: "{{ ngen_test_tmpdir.path }}\\invalid\\Microsoft.NET\\Framework\\v4.0.30319"
+        state: directory
+
+    - name: Create an invalid NGen executable
+      ansible.windows.win_copy:
+        content: not an executable
+        dest: "{{ ngen_test_tmpdir.path }}\\invalid\\Microsoft.NET\\Framework\\v4.0.30319\\ngen.exe"
+
+    - name: Create the nonzero NGen executable directory
+      ansible.windows.win_file:
+        path: "{{ ngen_test_tmpdir.path }}\\nonzero\\Microsoft.NET\\Framework\\v4.0.30319"
+        state: directory
+
+    - name: Copy reg.exe as a nonzero NGen executable
+      ansible.windows.win_copy:
+        src: C:\Windows\System32\reg.exe
+        dest: "{{ ngen_test_tmpdir.path }}\\nonzero\\Microsoft.NET\\Framework\\v4.0.30319\\ngen.exe"
+        remote_src: true
+
+    - name: Run the NGen tests
+      ansible.builtin.import_tasks: tests.yml
+
+  always:
+    - name: Remove the temporary NGen test directory
+      ansible.windows.win_file:
+        path: "{{ ngen_test_tmpdir.path }}"
+        state: absent
+      register: ngen_test_cleanup
+      ignore_errors: true
+
+    - name: Check whether the temporary NGen test directory was removed
+      ansible.windows.win_stat:
+        path: "{{ ngen_test_tmpdir.path }}"
+      register: ngen_test_cleanup_stat
+
+    - name: Assert the temporary NGen test directory was removed
+      ansible.builtin.assert:
+        that:
+          - not ngen_test_cleanup.failed
+          - not ngen_test_cleanup_stat.stat.exists

@@ -1,0 +1,131 @@
+---
+- name: Run NGen in check mode
+  ansible.windows.win_dotnet_ngen:
+  check_mode: true
+  register: ngen_check
+
+- name: Assert NGen check-mode result
+  ansible.builtin.assert:
+    that:
+      - ngen_check is changed
+      - not ngen_x86_stat.stat.exists or ngen_check.dotnet_ngen_update_exit_code == 0
+      - not ngen_x86_stat.stat.exists or ngen_check.dotnet_ngen_update_stdout is string
+      - "not ngen_x86_stat.stat.exists or ngen_check.dotnet_ngen_update_stdout is search('^check mode: ')"
+      - not ngen_x86_stat.stat.exists or ngen_check.dotnet_ngen_update_stderr == ''
+      - not ngen_x86_stat.stat.exists or ngen_check.dotnet_ngen_eqi_exit_code == 0
+      - not ngen_x86_stat.stat.exists or ngen_check.dotnet_ngen_eqi_stdout is string
+      - "not ngen_x86_stat.stat.exists or ngen_check.dotnet_ngen_eqi_stdout is search('^check mode: ')"
+      - not ngen_x86_stat.stat.exists or ngen_check.dotnet_ngen_eqi_stderr == ''
+      - not ngen_x64_stat.stat.exists or ngen_check.dotnet_ngen64_update_exit_code == 0
+      - not ngen_x64_stat.stat.exists or ngen_check.dotnet_ngen64_update_stdout is string
+      - "not ngen_x64_stat.stat.exists or ngen_check.dotnet_ngen64_update_stdout is search('^check mode: ')"
+      - not ngen_x64_stat.stat.exists or ngen_check.dotnet_ngen64_update_stderr == ''
+      - not ngen_x64_stat.stat.exists or ngen_check.dotnet_ngen64_eqi_exit_code == 0
+      - not ngen_x64_stat.stat.exists or ngen_check.dotnet_ngen64_eqi_stdout is string
+      - "not ngen_x64_stat.stat.exists or ngen_check.dotnet_ngen64_eqi_stdout is search('^check mode: ')"
+      - not ngen_x64_stat.stat.exists or ngen_check.dotnet_ngen64_eqi_stderr == ''
+      - ngen_x86_stat.stat.exists or ngen_check.dotnet_ngen_update_exit_code is not defined
+      - ngen_x86_stat.stat.exists or ngen_check.dotnet_ngen_update_stdout is not defined
+      - ngen_x86_stat.stat.exists or ngen_check.dotnet_ngen_update_stderr is not defined
+      - ngen_x86_stat.stat.exists or ngen_check.dotnet_ngen_eqi_exit_code is not defined
+      - ngen_x86_stat.stat.exists or ngen_check.dotnet_ngen_eqi_stdout is not defined
+      - ngen_x86_stat.stat.exists or ngen_check.dotnet_ngen_eqi_stderr is not defined
+      - ngen_x64_stat.stat.exists or ngen_check.dotnet_ngen64_update_exit_code is not defined
+      - ngen_x64_stat.stat.exists or ngen_check.dotnet_ngen64_update_stdout is not defined
+      - ngen_x64_stat.stat.exists or ngen_check.dotnet_ngen64_update_stderr is not defined
+      - ngen_x64_stat.stat.exists or ngen_check.dotnet_ngen64_eqi_exit_code is not defined
+      - ngen_x64_stat.stat.exists or ngen_check.dotnet_ngen64_eqi_stdout is not defined
+      - ngen_x64_stat.stat.exists or ngen_check.dotnet_ngen64_eqi_stderr is not defined
+
+- name: Run NGen normally
+  ansible.windows.win_dotnet_ngen:
+  register: ngen_normal
+  when: not ansible_check_mode
+
+- name: Assert NGen normal result
+  ansible.builtin.assert:
+    that:
+      - ngen_normal is changed
+      - not ngen_x86_stat.stat.exists or ngen_normal.dotnet_ngen_update_exit_code == 0
+      - not ngen_x86_stat.stat.exists or ngen_normal.dotnet_ngen_update_stdout is string
+      - not ngen_x86_stat.stat.exists or ngen_normal.dotnet_ngen_update_stderr is string
+      - not ngen_x86_stat.stat.exists or ngen_normal.dotnet_ngen_eqi_exit_code == 0
+      - not ngen_x86_stat.stat.exists or ngen_normal.dotnet_ngen_eqi_stdout is string
+      - not ngen_x86_stat.stat.exists or ngen_normal.dotnet_ngen_eqi_stderr is string
+      - not ngen_x64_stat.stat.exists or ngen_normal.dotnet_ngen64_update_exit_code == 0
+      - not ngen_x64_stat.stat.exists or ngen_normal.dotnet_ngen64_update_stdout is string
+      - not ngen_x64_stat.stat.exists or ngen_normal.dotnet_ngen64_update_stderr is string
+      - not ngen_x64_stat.stat.exists or ngen_normal.dotnet_ngen64_eqi_exit_code == 0
+      - not ngen_x64_stat.stat.exists or ngen_normal.dotnet_ngen64_eqi_stdout is string
+      - not ngen_x64_stat.stat.exists or ngen_normal.dotnet_ngen64_eqi_stderr is string
+      - ngen_x86_stat.stat.exists or ngen_normal.dotnet_ngen_update_exit_code is not defined
+      - ngen_x86_stat.stat.exists or ngen_normal.dotnet_ngen_update_stdout is not defined
+      - ngen_x86_stat.stat.exists or ngen_normal.dotnet_ngen_update_stderr is not defined
+      - ngen_x86_stat.stat.exists or ngen_normal.dotnet_ngen_eqi_exit_code is not defined
+      - ngen_x86_stat.stat.exists or ngen_normal.dotnet_ngen_eqi_stdout is not defined
+      - ngen_x86_stat.stat.exists or ngen_normal.dotnet_ngen_eqi_stderr is not defined
+      - ngen_x64_stat.stat.exists or ngen_normal.dotnet_ngen64_update_exit_code is not defined
+      - ngen_x64_stat.stat.exists or ngen_normal.dotnet_ngen64_update_stdout is not defined
+      - ngen_x64_stat.stat.exists or ngen_normal.dotnet_ngen64_update_stderr is not defined
+      - ngen_x64_stat.stat.exists or ngen_normal.dotnet_ngen64_eqi_exit_code is not defined
+      - ngen_x64_stat.stat.exists or ngen_normal.dotnet_ngen64_eqi_stdout is not defined
+      - ngen_x64_stat.stat.exists or ngen_normal.dotnet_ngen64_eqi_stderr is not defined
+  when: not ansible_check_mode
+
+- name: Run NGen with no executable present
+  ansible.windows.win_dotnet_ngen:
+  environment:
+    WINDIR: "{{ ngen_test_tmpdir.path }}\\missing"
+  register: ngen_missing
+  ignore_errors: true
+  when: not ansible_check_mode
+
+- name: Assert NGen fails when no executable is present
+  ansible.builtin.assert:
+    that:
+      - ngen_missing is failed
+      - ngen_missing is not changed
+      - "ngen_missing.msg is search('No supported .NET Framework 4 NGen executable')"
+      - ngen_missing.dotnet_ngen_update_exit_code is not defined
+      - ngen_missing.dotnet_ngen64_update_exit_code is not defined
+  when: not ansible_check_mode
+
+- name: Run NGen with an invalid executable
+  ansible.windows.win_dotnet_ngen:
+  environment:
+    WINDIR: "{{ ngen_test_tmpdir.path }}\\invalid"
+  register: ngen_invalid
+  ignore_errors: true
+  when: not ansible_check_mode
+
+- name: Assert NGen fails when the executable cannot be launched
+  ansible.builtin.assert:
+    that:
+      - ngen_invalid is failed
+      - ngen_invalid is not changed
+      - "ngen_invalid.msg is search('failed to execute')"
+      - ngen_invalid.dotnet_ngen_update_exit_code == -1
+      - ngen_invalid.dotnet_ngen_update_stdout == ''
+      - ngen_invalid.dotnet_ngen_update_stderr is string
+      - ngen_invalid.dotnet_ngen64_update_exit_code is not defined
+  when: not ansible_check_mode
+
+- name: Run NGen with a nonzero exit code
+  ansible.windows.win_dotnet_ngen:
+  environment:
+    WINDIR: "{{ ngen_test_tmpdir.path }}\\nonzero"
+  register: ngen_nonzero
+  ignore_errors: true
+  when: not ansible_check_mode
+
+- name: Assert NGen fails when the command returns a nonzero exit code
+  ansible.builtin.assert:
+    that:
+      - ngen_nonzero is failed
+      - ngen_nonzero is not changed
+      - "ngen_nonzero.msg is search('returned exit code')"
+      - ngen_nonzero.dotnet_ngen_update_exit_code != 0
+      - ngen_nonzero.dotnet_ngen_update_stdout is string
+      - ngen_nonzero.dotnet_ngen_update_stderr is string
+      - ngen_nonzero.dotnet_ngen64_update_exit_code is not defined
+  when: not ansible_check_mode
