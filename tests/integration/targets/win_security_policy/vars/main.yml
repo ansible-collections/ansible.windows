@@ -1,0 +1,83 @@
+---
+win_security_policy_test_values:
+  - key: ClearTextPassword
+    baseline: 0
+    desired: 1
+  - key: EnableGuestAccount
+    baseline: 0
+    desired: 1
+  - key: LSAAnonymousNameLookup
+    baseline: 0
+    desired: 1
+  - key: LockoutBadCount
+    baseline: 5
+    desired: 10
+  - key: LockoutDuration
+    baseline: 15
+    desired: 30
+  - key: MaximumPasswordAge
+    baseline: 15
+    desired: 42
+  - key: MinimumPasswordAge
+    baseline: 1
+    desired: 10
+  - key: MinimumPasswordLength
+    baseline: 8
+    desired: 14
+  - key: PasswordComplexity
+    baseline: 1
+    desired: 0
+  - key: PasswordHistorySize
+    baseline: 5
+    desired: 10
+  - key: ResetLockoutCount
+    baseline: 15
+    desired: 30
+
+win_security_policy_other_test_values:
+  - section: Event Audit
+    key: AuditSystemEvents
+    baseline: 0
+    desired: 1
+  - section: System Access
+    key: NewGuestName
+    baseline: Guest
+    desired: New Guest
+  - section: Registry Values
+    key: 'MACHINE\System\CurrentControlSet\Control\Lsa\LimitBlankPasswordUse'
+    baseline: '4,1'
+    desired: '4,0'
+
+win_security_policy_invalid_input_tests:
+  - section: "System Access\n"
+    key: MinimumPasswordLength
+    value: '8'
+    expected_msg: The section parameter cannot contain carriage return, line feed, or null characters
+  - section: "System Access\r"
+    key: MinimumPasswordLength
+    value: '8'
+    expected_msg: The section parameter cannot contain carriage return, line feed, or null characters
+  - section: System Access
+    key: 'Invalid=Key'
+    value: '0'
+    expected_msg: The key parameter cannot contain '[', ']', or '=' characters
+  - section: System Access
+    key: 'Invalid[Key'
+    value: '0'
+    expected_msg: The key parameter cannot contain '[', ']', or '=' characters
+  - section: System Access
+    key: 'Invalid]Key'
+    value: '0'
+    expected_msg: The key parameter cannot contain '[', ']', or '=' characters
+  - section: System Access
+    key: MinimumPasswordLength
+    value: "bad\nvalue"
+    expected_msg: The value parameter cannot contain carriage return, line feed, or null characters
+  - section: System Access
+    key: MinimumPasswordLength
+    value: "bad\rvalue"
+    expected_msg: The value parameter cannot contain carriage return, line feed, or null characters
+  - section: System Access
+    key: MinimumPasswordLength
+    value: "bad\0value"
+    expected_msg: The value parameter cannot contain carriage return, line feed, or null characters
