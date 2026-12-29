@@ -1,0 +1,5 @@
+---
+minor_changes:
+  - >-
+    win_netbios - Add a module to manage NetBIOS over TCP/IP settings on Windows network adapters
+    (https://github.com/ansible-collections/ansible.windows/pull/993).

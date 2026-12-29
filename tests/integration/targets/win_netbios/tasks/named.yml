@@ -1,0 +1,367 @@
+---
+- name: Set NetBIOS to enabled on the owned test adapter
+  ansible.windows.win_netbios:
+    state: enabled
+    adapter_names:
+      - "{{ network_adapter_name }}"
+  register: netbios_initial_enabled
+
+- name: Get NetBIOS option for the owned test adapter
+  ansible.windows.win_powershell: &get_test_adapter_option
+    error_action: stop
+    parameters:
+      Name: "{{ network_adapter_name }}"
+    script: |
+      [CmdletBinding()]
+      param(
+          [string]$Name
+      )
+
+      $ErrorActionPreference = "Stop"
+      $adapters = @(Get-CimInstance -ClassName Win32_NetworkAdapter | Where-Object { $_.NetConnectionID -eq $Name })
+      if ($adapters.Count -ne 1) {
+          throw "Expected one adapter named '$Name' but found $($adapters.Count)"
+      }
+
+      $configurations = @($adapters[0] | Get-CimAssociatedInstance -ResultClassName Win32_NetworkAdapterConfiguration)
+      if ($configurations.Count -ne 1) {
+          throw "Expected one configuration for adapter '$Name' but found $($configurations.Count)"
+      }
+
+      $Ansible.Changed = $false
+      $Ansible.Result = [int]$configurations[0].TcpipNetbiosOptions
+  register: test_adapter_option
+
+- name: Assert NetBIOS is enabled on the owned test adapter
+  ansible.builtin.assert:
+    that:
+      - netbios_initial_enabled.reboot_required is boolean
+      - test_adapter_option.result == 1
+
+- name: Disable NetBIOS on the owned test adapter in check mode
+  ansible.windows.win_netbios:
+    state: disabled
+    adapter_names:
+      - "{{ network_adapter_name }}"
+  check_mode: true
+  register: netbios_disable_check
+
+- name: Get NetBIOS option after the check-mode disable
+  ansible.windows.win_powershell: *get_test_adapter_option
+  register: test_adapter_option_after_check
+
+- name: Assert the check-mode disable reports a change without modifying the adapter
+  ansible.builtin.assert:
+    that:
+      - netbios_disable_check is changed
+      - netbios_disable_check.reboot_required is boolean
+      - test_adapter_option_after_check.result == 1
+
+- name: Disable NetBIOS on the owned test adapter
+  ansible.windows.win_netbios:
+    state: disabled
+    adapter_names:
+      - "{{ network_adapter_name }}"
+  register: netbios_disable
+
+- name: Get NetBIOS option after disabling it
+  ansible.windows.win_powershell: *get_test_adapter_option
+  register: test_adapter_option_disabled
+
+- name: Assert NetBIOS is disabled
+  ansible.builtin.assert:
+    that:
+      - netbios_disable is changed
+      - netbios_disable.reboot_required is boolean
+      - test_adapter_option_disabled.result == 2
+
+- name: Disable NetBIOS on the owned test adapter again
+  ansible.windows.win_netbios:
+    state: disabled
+    adapter_names:
+      - "{{ network_adapter_name }}"
+  register: netbios_disable_idempotent
+
+- name: Assert disabling NetBIOS is idempotent
+  ansible.builtin.assert:
+    that:
+      - netbios_disable_idempotent is not changed
+
+- name: Disable NetBIOS on an already disabled adapter in check mode
+  ansible.windows.win_netbios:
+    state: disabled
+    adapter_names:
+      - "{{ network_adapter_name }}"
+  check_mode: true
+  register: netbios_disable_check_idempotent
+
+- name: Assert check mode reports no change when the adapter is already disabled
+  ansible.builtin.assert:
+    that:
+      - netbios_disable_check_idempotent is not changed
+
+- name: Fail when one requested adapter does not exist
+  ansible.windows.win_netbios:
+    state: disabled
+    adapter_names:
+      - "{{ network_adapter_name }}"
+      - Ansible's missing adapter
+  register: invalid_adapter_names
+  failed_when: >-
+    invalid_adapter_names is not failed or
+    "Ansible's missing adapter" not in invalid_adapter_names.msg
+
+- name: Get NetBIOS option after the invalid adapter failure
+  ansible.windows.win_powershell: *get_test_adapter_option
+  register: test_adapter_option_after_invalid
+
+- name: Assert the valid adapter was not changed by the invalid adapter failure
+  ansible.builtin.assert:
+    that:
+      - test_adapter_option_after_invalid.result == 2
+
+- name: Enable NetBIOS on the owned test adapter in check mode
+  ansible.windows.win_netbios:
+    state: enabled
+    adapter_names:
+      - "{{ network_adapter_name }}"
+  check_mode: true
+  register: netbios_enable_check
+
+- name: Get NetBIOS option after the check-mode enable
+  ansible.windows.win_powershell: *get_test_adapter_option
+  register: test_adapter_option_enable_check
+
+- name: Assert the check-mode enable reports a change without modifying the adapter
+  ansible.builtin.assert:
+    that:
+      - netbios_enable_check is changed
+      - test_adapter_option_enable_check.result == 2
+
+- name: Enable NetBIOS on the owned test adapter
+  ansible.windows.win_netbios:
+    state: enabled
+    adapter_names:
+      - "{{ network_adapter_name }}"
+  register: netbios_enable
+
+- name: Get NetBIOS option after enabling it
+  ansible.windows.win_powershell: *get_test_adapter_option
+  register: test_adapter_option_enabled
+
+- name: Assert NetBIOS is enabled
+  ansible.builtin.assert:
+    that:
+      - netbios_enable is changed
+      - test_adapter_option_enabled.result == 1
+
+- name: Enable NetBIOS on the owned test adapter again
+  ansible.windows.win_netbios:
+    state: enabled
+    adapter_names:
+      - "{{ network_adapter_name }}"
+  register: netbios_enable_idempotent
+
+- name: Assert enabling NetBIOS is idempotent
+  ansible.builtin.assert:
+    that:
+      - netbios_enable_idempotent is not changed
+
+- name: Restore the default NetBIOS option in check mode
+  ansible.windows.win_netbios:
+    state: default
+    adapter_names:
+      - "{{ network_adapter_name }}"
+  check_mode: true
+  register: netbios_default_check
+
+- name: Get NetBIOS option after the check-mode default
+  ansible.windows.win_powershell: *get_test_adapter_option
+  register: test_adapter_option_default_check
+
+- name: Assert the check-mode default reports a change without modifying the adapter
+  ansible.builtin.assert:
+    that:
+      - netbios_default_check is changed
+      - test_adapter_option_default_check.result == 1
+
+- name: Restore the default NetBIOS option
+  ansible.windows.win_netbios:
+    state: default
+    adapter_names:
+      - "{{ network_adapter_name }}"
+  register: netbios_default
+
+- name: Get NetBIOS option after restoring the default
+  ansible.windows.win_powershell: *get_test_adapter_option
+  register: test_adapter_option_default
+
+- name: Assert the default NetBIOS option is restored
+  ansible.builtin.assert:
+    that:
+      - netbios_default is changed
+      - netbios_default.reboot_required is boolean
+      - test_adapter_option_default.result == 0
+
+- name: Restore the default NetBIOS option again
+  ansible.windows.win_netbios:
+    state: default
+    adapter_names:
+      - "{{ network_adapter_name }}"
+  register: netbios_default_idempotent
+
+- name: Assert restoring the default NetBIOS option is idempotent
+  ansible.builtin.assert:
+    that:
+      - netbios_default_idempotent is not changed
+
+- name: Fail when adapter_names contains duplicate names
+  ansible.windows.win_netbios:
+    state: disabled
+    adapter_names:
+      - "{{ network_adapter_name }}"
+      - "{{ network_adapter_name }}"
+  register: duplicate_adapter_names
+  failed_when: >-
+    duplicate_adapter_names is not failed or
+    "adapter_names must not contain duplicate adapter names" not in duplicate_adapter_names.msg
+
+- name: Get NetBIOS option after the duplicate adapter failure
+  ansible.windows.win_powershell: *get_test_adapter_option
+  register: test_adapter_option_after_duplicate
+
+- name: Assert the adapter was not changed by the duplicate adapter failure
+  ansible.builtin.assert:
+    that:
+      - test_adapter_option_after_duplicate.result == 0
+
+- name: Fail when adapter_names is empty
+  ansible.windows.win_netbios:
+    state: disabled
+    adapter_names: []
+  register: empty_adapter_names
+  failed_when: >-
+    empty_adapter_names is not failed or
+    "adapter_names must contain at least one adapter name" not in empty_adapter_names.msg
+
+- name: Get NetBIOS option after the empty adapter_names failure
+  ansible.windows.win_powershell: *get_test_adapter_option
+  register: test_adapter_option_after_empty
+
+- name: Assert the adapter was not changed by the empty adapter_names failure
+  ansible.builtin.assert:
+    that:
+      - test_adapter_option_after_empty.result == 0
+
+- name: Fail when adapter_names contains only whitespace
+  ansible.windows.win_netbios:
+    state: disabled
+    adapter_names:
+      - "   "
+  register: whitespace_adapter_names
+  failed_when: >-
+    whitespace_adapter_names is not failed or
+    "adapter_names must not contain an empty adapter name" not in whitespace_adapter_names.msg
+
+- name: Get NetBIOS option after the whitespace adapter_names failure
+  ansible.windows.win_powershell: *get_test_adapter_option
+  register: test_adapter_option_after_whitespace
+
+- name: Assert the adapter was not changed by the whitespace adapter_names failure
+  ansible.builtin.assert:
+    that:
+      - test_adapter_option_after_whitespace.result == 0
+
+- name: Set NetBIOS using a case-insensitive adapter name
+  ansible.windows.win_netbios:
+    state: enabled
+    adapter_names:
+      - "{{ network_adapter_name | upper }}"
+  register: netbios_case_insensitive
+
+- name: Get NetBIOS option after the case-insensitive adapter name
+  ansible.windows.win_powershell: *get_test_adapter_option
+  register: test_adapter_option_case_insensitive
+
+- name: Assert the case-insensitive adapter name changed the adapter
+  ansible.builtin.assert:
+    that:
+      - netbios_case_insensitive is changed
+      - test_adapter_option_case_insensitive.result == 1
+
+- name: Set NetBIOS on multiple named adapters
+  ansible.windows.win_netbios:
+    state: disabled
+    adapter_names:
+      - "{{ network_adapter_name | lower }}"
+      - "{{ win_netbios_second_adapter_name }}"
+  register: netbios_multiple_names
+
+- name: Get NetBIOS options for the owned test adapters
+  ansible.windows.win_powershell: &get_test_adapters_options
+    error_action: stop
+    parameters:
+      FirstName: "{{ network_adapter_name }}"
+      SecondName: "{{ win_netbios_second_adapter_name }}"
+    script: |
+      [CmdletBinding()]
+      param(
+          [string]$FirstName,
+          [string]$SecondName
+      )
+
+      $ErrorActionPreference = "Stop"
+      $first_adapters = @(Get-CimInstance -ClassName Win32_NetworkAdapter | Where-Object { $_.NetConnectionID -eq $FirstName })
+      if ($first_adapters.Count -ne 1) {
+          throw "Expected one adapter named '$FirstName' but found $($first_adapters.Count)"
+      }
+
+      $second_adapters = @(Get-CimInstance -ClassName Win32_NetworkAdapter | Where-Object { $_.NetConnectionID -eq $SecondName })
+      if ($second_adapters.Count -ne 1) {
+          throw "Expected one adapter named '$SecondName' but found $($second_adapters.Count)"
+      }
+
+      $first_configurations = @($first_adapters[0] | Get-CimAssociatedInstance -ResultClassName Win32_NetworkAdapterConfiguration)
+      if ($first_configurations.Count -ne 1) {
+          throw "Expected one configuration for adapter '$FirstName' but found $($first_configurations.Count)"
+      }
+
+      $second_configurations = @($second_adapters[0] | Get-CimAssociatedInstance -ResultClassName Win32_NetworkAdapterConfiguration)
+      if ($second_configurations.Count -ne 1) {
+          throw "Expected one configuration for adapter '$SecondName' but found $($second_configurations.Count)"
+      }
+
+      $Ansible.Changed = $false
+      $Ansible.Result = @{
+          first = [int]$first_configurations[0].TcpipNetbiosOptions
+          second = [int]$second_configurations[0].TcpipNetbiosOptions
+      }
+  register: test_adapters_options
+
+- name: Assert NetBIOS was disabled on both named adapters
+  ansible.builtin.assert:
+    that:
+      - netbios_multiple_names is changed
+      - test_adapters_options.result.first == 2
+      - test_adapters_options.result.second == 2
+
+- name: Fail when restoring the default NetBIOS option on a statically configured adapter
+  ansible.windows.win_netbios:
+    state: default
+    adapter_names:
+      - "{{ win_netbios_second_adapter_name }}"
+  register: static_default_adapter
+  failed_when: >-
+    static_default_adapter is not failed or
+    "Cannot change adapter" not in static_default_adapter.msg or
+    "DHCP is not enabled" not in static_default_adapter.msg
+
+- name: Get NetBIOS options after the static default failure
+  ansible.windows.win_powershell: *get_test_adapters_options
+  register: test_adapters_options_after_static_default
+
+- name: Assert the static adapter was not changed by the default failure
+  ansible.builtin.assert:
+    that:
+      - test_adapters_options_after_static_default.result.first == 2
+      - test_adapters_options_after_static_default.result.second == 2

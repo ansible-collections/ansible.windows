@@ -1,0 +1,283 @@
+---
+- name: Capture the original owned adapter network configuration
+  ansible.windows.win_powershell:
+    error_action: stop
+    parameters:
+      Name: "{{ network_adapter_name }}"
+    script: |
+      [CmdletBinding()]
+      param(
+          [string]$Name
+      )
+
+      $ErrorActionPreference = "Stop"
+      $adapters = @(Get-CimInstance -ClassName Win32_NetworkAdapter | Where-Object { $_.NetConnectionID -eq $Name })
+      if ($adapters.Count -ne 1) {
+          throw "Expected one adapter named '$Name' but found $($adapters.Count)"
+      }
+
+      $configurations = @($adapters[0] | Get-CimAssociatedInstance -ResultClassName Win32_NetworkAdapterConfiguration)
+      if ($configurations.Count -ne 1) {
+          throw "Expected one configuration for adapter '$Name' but found $($configurations.Count)"
+      }
+
+      $configuration = $configurations[0]
+      $Ansible.Changed = $false
+      $Ansible.Result = @{
+          index = [int]$configuration.Index
+          dhcp_enabled = [bool]$configuration.DHCPEnabled
+          ip_addresses = @($configuration.IPAddress)
+          subnet_masks = @($configuration.IPSubnet)
+          gateways = @($configuration.DefaultIPGateway)
+          netbios = [int]$configuration.TcpipNetbiosOptions
+      }
+  register: win_netbios_original_adapter_state
+
+- name: Enable DHCP on the owned test adapter
+  ansible.windows.win_powershell:
+    error_action: stop
+    parameters:
+      Name: "{{ network_adapter_name }}"
+    script: |
+      [CmdletBinding()]
+      param(
+          [string]$Name
+      )
+
+      $ErrorActionPreference = "Stop"
+      $adapters = @(Get-CimInstance -ClassName Win32_NetworkAdapter | Where-Object { $_.NetConnectionID -eq $Name })
+      if ($adapters.Count -ne 1) {
+          throw "Expected one adapter named '$Name' but found $($adapters.Count)"
+      }
+
+      $configurations = @($adapters[0] | Get-CimAssociatedInstance -ResultClass Win32_NetworkAdapterConfiguration)
+      if ($configurations.Count -ne 1) {
+          throw "Expected one configuration for adapter '$Name' but found $($configurations.Count)"
+      }
+
+      $changed = $false
+      if (-not $configurations[0].DHCPEnabled) {
+          $result = Invoke-CimMethod -InputObject $configurations[0] -MethodName EnableDHCP
+          if ($null -eq $result -or $result.ReturnValue -notin 0, 1) {
+              throw "Failed to enable DHCP on adapter '$Name'"
+          }
+          $changed = $true
+      }
+
+      for ($i = 0; $i -lt 30; $i++) {
+          $configuration = Get-CimInstance -ClassName Win32_NetworkAdapterConfiguration -Filter "Index=$($adapters[0].DeviceID)"
+          if ($configuration.IPEnabled) {
+              break
+          }
+          Start-Sleep -Seconds 1
+      }
+
+      if (-not $configuration.IPEnabled) {
+          throw "The owned test adapter '$Name' did not become IP-enabled after DHCP was enabled"
+      }
+
+      $Ansible.Changed = $changed
+
+- name: Run the NetBIOS tests with guaranteed restoration
+  block:
+    - name: Create a second owned test adapter
+      win_device:
+        path: '%WinDir%\Inf\netloop.inf'
+        hardware_id: '*msloop'
+        state: present
+      register: win_netbios_second_device_raw
+      notify: Remove the second owned test adapter
+
+    - name: Configure the second owned test adapter
+      ansible.windows.win_powershell:
+        error_action: stop
+        parameters:
+          DeviceName: "{{ win_netbios_second_device_raw.name }}"
+        script: |
+          [CmdletBinding()]
+          param(
+              [string]$DeviceName
+          )
+
+          $ErrorActionPreference = "Stop"
+          $adapters = @(Get-CimInstance -ClassName Win32_NetworkAdapter | Where-Object { $_.Name -eq $DeviceName })
+          if ($adapters.Count -ne 1) {
+              throw "Expected one adapter named '$DeviceName' but found $($adapters.Count)"
+          }
+
+          $configurations = @($adapters[0] | Get-CimAssociatedInstance -ResultClassName Win32_NetworkAdapterConfiguration)
+          if ($configurations.Count -ne 1) {
+              throw "Expected one configuration for adapter '$DeviceName' but found $($configurations.Count)"
+          }
+
+          $result = Invoke-CimMethod -InputObject $configurations[0] -MethodName EnableStatic -Arguments @{
+              IPAddress = [string[]]@("192.0.2.10")
+              SubnetMask = [string[]]@("255.255.255.0")
+          }
+          if ($null -eq $result -or $result.ReturnValue -notin 0, 1) {
+              throw "Failed to set a static IP address on adapter '$DeviceName'"
+          }
+
+          $result = Invoke-CimMethod -InputObject $configurations[0] -MethodName SetTcpipNetbios -Arguments @{
+              TcpipNetbiosOptions = 1
+          }
+          if ($null -eq $result -or $result.ReturnValue -notin 0, 1) {
+              throw "Failed to enable NetBIOS on adapter '$DeviceName'"
+          }
+
+          $Ansible.Changed = $true
+          $Ansible.Result = $adapters[0].NetConnectionID
+      register: win_netbios_second_adapter_name_raw
+
+    - name: Record the second owned test adapter name
+      ansible.builtin.set_fact:
+        win_netbios_second_adapter_name: "{{ win_netbios_second_adapter_name_raw.result }}"
+
+    - name: Execute the NetBIOS test sequence
+      ansible.builtin.import_tasks: tests.yml
+
+  always:
+    - name: Restore the original owned adapter network configuration
+      ansible.windows.win_powershell:
+        error_action: stop
+        parameters:
+          Index: "{{ win_netbios_original_adapter_state.result.index }}"
+          DhcpEnabled: "{{ win_netbios_original_adapter_state.result.dhcp_enabled }}"
+          IpAddresses: "{{ win_netbios_original_adapter_state.result.ip_addresses }}"
+          SubnetMasks: "{{ win_netbios_original_adapter_state.result.subnet_masks }}"
+          Gateways: "{{ win_netbios_original_adapter_state.result.gateways }}"
+          Netbios: "{{ win_netbios_original_adapter_state.result.netbios }}"
+        script: |
+          [CmdletBinding()]
+          param(
+              [int]$Index,
+              [bool]$DhcpEnabled,
+              [string[]]$IpAddresses,
+              [string[]]$SubnetMasks,
+              [string[]]$Gateways,
+              [int]$Netbios
+          )
+
+          $ErrorActionPreference = "Stop"
+          $configuration = Get-CimInstance -ClassName Win32_NetworkAdapterConfiguration -Filter "Index=$Index"
+          if ($null -eq $configuration) {
+              throw "Could not find the network adapter configuration at index $Index"
+          }
+
+          $changed = $false
+          if ($DhcpEnabled) {
+              if (-not $configuration.DHCPEnabled) {
+                  $result = Invoke-CimMethod -InputObject $configuration -MethodName EnableDHCP
+                  if ($null -eq $result -or $result.ReturnValue -notin 0, 1) {
+                      throw "Failed to restore DHCP on the network adapter configuration at index $Index"
+                  }
+                  $changed = $true
+              }
+          }
+          elseif ($IpAddresses.Count -gt 0 -and $SubnetMasks.Count -gt 0) {
+              $result = Invoke-CimMethod -InputObject $configuration -MethodName EnableStatic -Arguments @{
+                  IPAddress = [string[]]$IpAddresses
+                  SubnetMask = [string[]]$SubnetMasks
+              }
+              if ($null -eq $result -or $result.ReturnValue -notin 0, 1) {
+                  throw "Failed to restore the static IP address on the network adapter configuration at index $Index"
+              }
+              $changed = $true
+
+              if ($Gateways.Count -gt 0) {
+                  $result = Invoke-CimMethod -InputObject $configuration -MethodName SetGateways -Arguments @{
+                      DefaultIPGateway = [string[]]$Gateways
+                  }
+                  if ($null -eq $result -or $result.ReturnValue -notin 0, 1) {
+                      throw "Failed to restore the default gateways on the network adapter configuration at index $Index"
+                  }
+              }
+          }
+
+          if ([int]$configuration.TcpipNetbiosOptions -ne $Netbios) {
+              $result = Invoke-CimMethod -InputObject $configuration -MethodName SetTcpipNetbios -Arguments @{
+                  TcpipNetbiosOptions = $Netbios
+              }
+              if ($null -eq $result -or $result.ReturnValue -notin 0, 1) {
+                  throw "Failed to restore NetBIOS option $Netbios on the network adapter configuration at index $Index"
+              }
+              $changed = $true
+          }
+
+          $Ansible.Changed = $changed
+      ignore_errors: true
+
+    - name: Read the restored owned adapter network configuration
+      ansible.windows.win_powershell:
+        error_action: stop
+        parameters:
+          Index: "{{ win_netbios_original_adapter_state.result.index }}"
+        script: |
+          [CmdletBinding()]
+          param(
+              [int]$Index
+          )
+
+          $ErrorActionPreference = "Stop"
+          $configuration = Get-CimInstance -ClassName Win32_NetworkAdapterConfiguration -Filter "Index=$Index"
+          if ($null -eq $configuration) {
+              throw "Could not find the network adapter configuration at index $Index"
+          }
+
+          $Ansible.Changed = $false
+          $Ansible.Result = @{
+              dhcp_enabled = [bool]$configuration.DHCPEnabled
+              ip_addresses = @($configuration.IPAddress)
+              subnet_masks = @($configuration.IPSubnet)
+              gateways = @($configuration.DefaultIPGateway)
+              netbios = [int]$configuration.TcpipNetbiosOptions
+          }
+      register: win_netbios_restored_adapter_state
+      ignore_errors: true
+
+    - name: Flush handlers to remove the owned test adapters
+      ansible.builtin.meta: flush_handlers
+
+    - name: Assert the first owned test adapter was removed
+      ansible.windows.win_powershell:
+        error_action: stop
+        script: |
+          [CmdletBinding()]
+          param()
+
+          $ErrorActionPreference = "Stop"
+          $adapters = @(Get-CimInstance -ClassName Win32_NetworkAdapter | Where-Object { $_.NetConnectionID -eq '{{ network_adapter_name }}' })
+          if ($adapters.Count -ne 0) {
+              throw "Expected the owned test adapter '{{ network_adapter_name }}' to be removed but found $($adapters.Count)"
+          }
+
+          $Ansible.Changed = $false
+
+    - name: Assert the second owned test adapter was removed
+      ansible.windows.win_powershell:
+        error_action: stop
+        script: |
+          [CmdletBinding()]
+          param()
+
+          $ErrorActionPreference = "Stop"
+          $adapters = @(Get-CimInstance -ClassName Win32_NetworkAdapter | Where-Object { $_.NetConnectionID -eq '{{ win_netbios_second_adapter_name }}' })
+          if ($adapters.Count -ne 0) {
+              throw "Expected the second owned test adapter '{{ win_netbios_second_adapter_name }}' to be removed but found $($adapters.Count)"
+          }
+
+          $Ansible.Changed = $false
+      when: win_netbios_second_adapter_name is defined
+
+    - name: Assert the original owned adapter configuration was restored
+      ansible.builtin.assert:
+        that:
+          - win_netbios_restored_adapter_state.result.dhcp_enabled == win_netbios_original_adapter_state.result.dhcp_enabled
+          - win_netbios_restored_adapter_state.result.netbios == win_netbios_original_adapter_state.result.netbios
+          - >-
+            win_netbios_original_adapter_state.result.dhcp_enabled or
+            (
+              win_netbios_restored_adapter_state.result.ip_addresses == win_netbios_original_adapter_state.result.ip_addresses and
+              win_netbios_restored_adapter_state.result.subnet_masks == win_netbios_original_adapter_state.result.subnet_masks and
+              win_netbios_restored_adapter_state.result.gateways == win_netbios_original_adapter_state.result.gateways
+            )
