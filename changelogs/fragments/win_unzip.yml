@@ -1,0 +1,5 @@
+minor_changes:
+  - >-
+    win_unzip - Added the ``win_unzip`` module for extracting ZIP, tar-based,
+    PSCX-supported, password-protected, and nested archives on Windows hosts
+    (https://issues.redhat.com/browse/ACA-7916).
