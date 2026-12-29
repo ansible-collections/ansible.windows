@@ -39,6 +39,8 @@ files:
   $modules/win_environment.py:
     authors: jhawkesworth
     maintainers: ShachafGoldstein jborean93
+  $modules/win_eventlog_entry.py:
+    authors: andrewsaraceni
   $modules/win_feature.py:
     authors: angstwad trondhindenes
     ignore: angstwad h0nIg

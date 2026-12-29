@@ -1,0 +1,291 @@
+---
+- name: Reject an entry for a log that does not exist
+  ansible.windows.win_eventlog_entry:
+    log: "{{ win_eventlog_entry_absent_log }}"
+    source: "{{ win_eventlog_entry_source }}"
+    event_id: 12345
+    msg: This entry should not be written.
+  register: write_absent_log
+  failed_when: write_absent_log.changed != false or write_absent_log.msg != "Log {{ win_eventlog_entry_absent_log }} does not exist and cannot be written to"
+
+- name: Reject an entry for a source that does not exist
+  ansible.windows.win_eventlog_entry:
+    log: "{{ win_eventlog_entry_log }}"
+    source: "{{ win_eventlog_entry_missing_source }}"
+    event_id: 12345
+    msg: This entry should not be written.
+  register: write_missing_source
+  failed_when: write_missing_source.changed != false or write_missing_source.msg != "Source {{ win_eventlog_entry_missing_source }} does not exist"
+
+- name: Reject an entry from a source that belongs to another log
+  ansible.windows.win_eventlog_entry:
+    log: "{{ win_eventlog_entry_log }}"
+    source: "{{ win_eventlog_entry_extra_source }}"
+    event_id: 12345
+    msg: This entry should not be written.
+  register: write_mismatched_source
+  failed_when: write_mismatched_source.changed != false or write_mismatched_source.msg != "Source {{ win_eventlog_entry_extra_source }} does not belong to log {{ win_eventlog_entry_log }} and cannot be written to"
+
+- name: Reject an event ID outside the supported range
+  ansible.windows.win_eventlog_entry:
+    log: "{{ win_eventlog_entry_log }}"
+    source: "{{ win_eventlog_entry_source }}"
+    event_id: 65536
+    msg: This entry should not be written.
+  register: write_invalid_event_id
+  failed_when: write_invalid_event_id.changed != false or write_invalid_event_id.msg != "Event ID must be between 0 and 65535"
+
+- name: Reject a category outside the supported range
+  ansible.windows.win_eventlog_entry:
+    log: "{{ win_eventlog_entry_log }}"
+    source: "{{ win_eventlog_entry_source }}"
+    event_id: 12345
+    msg: This entry should not be written.
+    category: 32768
+  register: write_invalid_category
+  failed_when: write_invalid_category.changed != false or write_invalid_category.msg != "Category must be between 0 and 32767"
+
+- name: Reject invalid raw data
+  ansible.windows.win_eventlog_entry:
+    log: "{{ win_eventlog_entry_log }}"
+    source: "{{ win_eventlog_entry_source }}"
+    event_id: 12345
+    msg: This entry should not be written.
+    raw_data: 10,256
+  register: write_invalid_raw_data
+  failed_when: write_invalid_raw_data.changed != false or write_invalid_raw_data.msg != "Raw data must be a comma-separated list of integers between 0 and 255"
+
+- name: Reject an empty event message
+  ansible.windows.win_eventlog_entry:
+    log: "{{ win_eventlog_entry_log }}"
+    source: "{{ win_eventlog_entry_source }}"
+    event_id: 12345
+    msg: ""
+  register: write_empty_message
+  failed_when: write_empty_message.changed != false or write_empty_message.msg != "msg must not be empty"
+
+- name: Reject a whitespace-only log
+  ansible.windows.win_eventlog_entry:
+    log: "   "
+    source: "{{ win_eventlog_entry_source }}"
+    event_id: 12345
+    msg: This entry should not be written.
+  register: write_whitespace_log
+  failed_when: write_whitespace_log.changed != false or write_whitespace_log.msg != "log must not be empty"
+
+- name: Reject a whitespace-only source
+  ansible.windows.win_eventlog_entry:
+    log: "{{ win_eventlog_entry_log }}"
+    source: "   "
+    event_id: 12345
+    msg: This entry should not be written.
+  register: write_whitespace_source
+  failed_when: write_whitespace_source.changed != false or write_whitespace_source.msg != "source must not be empty"
+
+- name: Reject a whitespace-only event message
+  ansible.windows.win_eventlog_entry:
+    log: "{{ win_eventlog_entry_log }}"
+    source: "{{ win_eventlog_entry_source }}"
+    event_id: 12345
+    msg: "   "
+  register: write_whitespace_message
+  failed_when: write_whitespace_message.changed != false or write_whitespace_message.msg != "msg must not be empty"
+
+- name: Write an event log entry
+  ansible.windows.win_eventlog_entry:
+    log: "{{ win_eventlog_entry_log }}"
+    source: "{{ win_eventlog_entry_source }}"
+    event_id: 12345
+    msg: This is a test log entry message.
+  register: write_entry
+
+- name: Assert the event log entry result
+  ansible.builtin.assert:
+    that:
+      - write_entry.changed
+      - write_entry.msg == "Entry added to log {{ win_eventlog_entry_log }} from source {{ win_eventlog_entry_source }}"
+      - write_entry.entry.log == win_eventlog_entry_log
+      - write_entry.entry.source == win_eventlog_entry_source
+      - write_entry.entry.event_id == 12345
+      - write_entry.entry.entry_type == 'Information'
+      - write_entry.entry.category is none
+      - write_entry.entry.raw_data is none
+
+- name: Read the event log entry
+  ansible.windows.win_powershell:
+    parameters:
+      LogName: "{{ win_eventlog_entry_log }}"
+      Source: "{{ win_eventlog_entry_source }}"
+      EventId: 12345
+    script: &event_read_script |
+      param(
+          [string]$LogName,
+          [string]$Source,
+          [int]$EventId
+      )
+
+      $event_log = [System.Diagnostics.EventLog]::new($LogName)
+      try {
+          $entry = $event_log.Entries |
+              Where-Object { $_.Source -eq $Source -and $_.EventID -eq $EventId } |
+              Select-Object -First 1
+          if ($null -eq $entry) {
+              throw "Expected event $EventId from source $Source was not found"
+          }
+      }
+      finally {
+          $event_log.Dispose()
+      }
+
+      [pscustomobject]@{
+          source = [string]$entry.Source
+          event_id = [int]$entry.EventID
+          message = [string]$entry.Message
+          entry_type = [string]$entry.EntryType
+          category = [int]$entry.CategoryNumber
+          raw_data = @($entry.Data | ForEach-Object { [int]$_ })
+      }
+  register: read_entry
+  changed_when: false
+  check_mode: false
+
+- name: Assert the event log entry content
+  ansible.builtin.assert:
+    that:
+      - read_entry.output[0].source == win_eventlog_entry_source
+      - read_entry.output[0].event_id == 12345
+      - read_entry.output[0].message == 'This is a test log entry message.'
+      - read_entry.output[0].entry_type == 'Information'
+      - read_entry.output[0].category == 0
+      - read_entry.output[0].raw_data | length == 0
+
+- name: Write the event log entry again
+  ansible.windows.win_eventlog_entry:
+    log: "{{ win_eventlog_entry_log }}"
+    source: "{{ win_eventlog_entry_source }}"
+    event_id: 12345
+    msg: This is a test log entry message.
+  register: write_entry_again
+
+- name: Assert repeated writes are reported as changed
+  ansible.builtin.assert:
+    that:
+      - write_entry_again.changed
+      - write_entry_again.msg == "Entry added to log {{ win_eventlog_entry_log }} from source {{ win_eventlog_entry_source }}"
+
+- name: Count the repeated event log entries
+  ansible.windows.win_powershell:
+    parameters:
+      LogName: "{{ win_eventlog_entry_log }}"
+      Source: "{{ win_eventlog_entry_source }}"
+      EventId: 12345
+    script: |
+      param(
+          [string]$LogName,
+          [string]$Source,
+          [int]$EventId
+      )
+
+      $event_log = [System.Diagnostics.EventLog]::new($LogName)
+      try {
+          @($event_log.Entries |
+              Where-Object { $_.Source -eq $Source -and $_.EventID -eq $EventId }).Count
+      }
+      finally {
+          $event_log.Dispose()
+      }
+  register: entry_count
+  changed_when: false
+  check_mode: false
+
+- name: Assert both event log entries were written
+  ansible.builtin.assert:
+    that:
+      - entry_count.output[0] == 2
+
+- name: Write a boundary event log entry
+  ansible.windows.win_eventlog_entry:
+    log: "{{ win_eventlog_entry_log }}"
+    source: "{{ win_eventlog_entry_source }}"
+    event_id: 0
+    msg: This is a boundary event log entry message.
+    category: 0
+    raw_data: ""
+  register: write_boundary_entry
+
+- name: Assert the boundary event log entry result
+  ansible.builtin.assert:
+    that:
+      - write_boundary_entry.changed
+      - write_boundary_entry.msg == "Entry added to log {{ win_eventlog_entry_log }} from source {{ win_eventlog_entry_source }}"
+      - write_boundary_entry.entry.log == win_eventlog_entry_log
+      - write_boundary_entry.entry.source == win_eventlog_entry_source
+      - write_boundary_entry.entry.event_id == 0
+      - write_boundary_entry.entry.entry_type == 'Information'
+      - write_boundary_entry.entry.category == 0
+      - write_boundary_entry.entry.raw_data is none
+
+- name: Read the boundary event log entry
+  ansible.windows.win_powershell:
+    parameters:
+      LogName: "{{ win_eventlog_entry_log }}"
+      Source: "{{ win_eventlog_entry_source }}"
+      EventId: 0
+    script: *event_read_script
+  register: read_boundary_entry
+  changed_when: false
+  check_mode: false
+
+- name: Assert the boundary event log entry content
+  ansible.builtin.assert:
+    that:
+      - read_boundary_entry.output[0].source == win_eventlog_entry_source
+      - read_boundary_entry.output[0].event_id == 0
+      - read_boundary_entry.output[0].message == 'This is a boundary event log entry message.'
+      - read_boundary_entry.output[0].entry_type == 'Information'
+      - read_boundary_entry.output[0].category == 0
+      - read_boundary_entry.output[0].raw_data | length == 0
+
+- name: Write an event log entry with every option
+  ansible.windows.win_eventlog_entry:
+    log: "{{ win_eventlog_entry_log }}"
+    source: "{{ win_eventlog_entry_source }}"
+    event_id: 65535
+    msg: This is a test error message.
+    entry_type: Error
+    category: 32767
+    raw_data: " 0,255 "
+  register: write_full_entry
+
+- name: Assert the full event log entry result
+  ansible.builtin.assert:
+    that:
+      - write_full_entry.changed
+      - write_full_entry.msg == "Entry added to log {{ win_eventlog_entry_log }} from source {{ win_eventlog_entry_source }}"
+      - write_full_entry.entry.log == win_eventlog_entry_log
+      - write_full_entry.entry.source == win_eventlog_entry_source
+      - write_full_entry.entry.event_id == 65535
+      - write_full_entry.entry.entry_type == 'Error'
+      - write_full_entry.entry.category == 32767
+      - write_full_entry.entry.raw_data == [0, 255]
+
+- name: Read the full event log entry
+  ansible.windows.win_powershell:
+    parameters:
+      LogName: "{{ win_eventlog_entry_log }}"
+      Source: "{{ win_eventlog_entry_source }}"
+      EventId: 65535
+    script: *event_read_script
+  register: read_full_entry
+  changed_when: false
+  check_mode: false
+
+- name: Assert the full event log entry content
+  ansible.builtin.assert:
+    that:
+      - read_full_entry.output[0].source == win_eventlog_entry_source
+      - read_full_entry.output[0].event_id == 65535
+      - read_full_entry.output[0].message == 'This is a test error message.'
+      - read_full_entry.output[0].entry_type == 'Error'
+      - read_full_entry.output[0].category == 32767
+      - read_full_entry.output[0].raw_data == [0, 255]
