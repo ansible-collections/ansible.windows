@@ -1,0 +1,3 @@
+---
+minor_changes:
+  - win_net_adapter_feature - Added a module that enables or disables network adapter bindings.

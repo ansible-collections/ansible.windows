@@ -1,0 +1,436 @@
+---
+- name: Reject an empty interface list
+  ansible.windows.win_net_adapter_feature:
+    interface: []
+    component_id: ms_tcpip
+  register: win_net_adapter_feature_empty_interface
+  ignore_errors: true
+
+- name: Assert an empty interface list is rejected
+  ansible.builtin.assert:
+    that:
+      - win_net_adapter_feature_empty_interface is failed
+      - >-
+        "must contain at least one network adapter name"
+        in win_net_adapter_feature_empty_interface.msg
+
+- name: Reject an empty component ID list
+  ansible.windows.win_net_adapter_feature:
+    interface: '{{ win_net_adapter_feature_adapter_1 }}'
+    component_id: []
+  register: win_net_adapter_feature_empty_component
+  ignore_errors: true
+
+- name: Assert an empty component ID list is rejected
+  ansible.builtin.assert:
+    that:
+      - win_net_adapter_feature_empty_component is failed
+      - >-
+        "must contain at least one component ID"
+        in win_net_adapter_feature_empty_component.msg
+
+- name: Reject an invalid state
+  ansible.windows.win_net_adapter_feature:
+    interface: '{{ win_net_adapter_feature_adapter_1 }}'
+    state: invalid_state
+    component_id: ms_tcpip
+  register: win_net_adapter_feature_invalid_state
+  ignore_errors: true
+
+- name: Assert an invalid state is rejected
+  ansible.builtin.assert:
+    that:
+      - win_net_adapter_feature_invalid_state is failed
+
+- name: Reject a wildcard mixed with a named interface
+  ansible.windows.win_net_adapter_feature:
+    interface:
+      - '{{ win_net_adapter_feature_adapter_1 }}'
+      - '*'
+    state: enabled
+    component_id: ms_tcpip
+  register: win_net_adapter_feature_mixed_wildcard
+  ignore_errors: true
+
+- name: Assert a mixed wildcard interface list is rejected
+  ansible.builtin.assert:
+    that:
+      - win_net_adapter_feature_mixed_wildcard is failed
+      - >-
+        "The '*' interface value must be the only entry in 'interface'"
+        in win_net_adapter_feature_mixed_wildcard.msg
+
+- name: Reject a missing network adapter
+  ansible.windows.win_net_adapter_feature:
+    interface: __ansible_missing_adapter__
+    state: enabled
+    component_id: ms_tcpip
+  register: win_net_adapter_feature_missing_adapter
+  ignore_errors: true
+
+- name: Assert a missing network adapter is rejected
+  ansible.builtin.assert:
+    that:
+      - win_net_adapter_feature_missing_adapter is failed
+      - >-
+        "Invalid network adapter name: __ansible_missing_adapter__"
+        in win_net_adapter_feature_missing_adapter.msg
+
+- name: Reject a missing component ID
+  ansible.windows.win_net_adapter_feature:
+    interface: '{{ win_net_adapter_feature_adapter_1 }}'
+    state: enabled
+    component_id: __ansible_missing_component__
+  register: win_net_adapter_feature_missing_component
+  ignore_errors: true
+
+- name: Assert a missing component ID is rejected
+  ansible.builtin.assert:
+    that:
+      - win_net_adapter_feature_missing_component is failed
+      - >-
+        "Invalid component ID '__ansible_missing_component__'"
+        in win_net_adapter_feature_missing_component.msg
+
+- name: Predict enabling the first owned adapter in check mode
+  ansible.windows.win_net_adapter_feature:
+    interface: '{{ win_net_adapter_feature_adapter_1 }}'
+    state: enabled
+    component_id:
+      - ms_tcpip
+      - ms_tcpip6
+  check_mode: true
+  register: win_net_adapter_feature_enable_check_1
+
+- name: Assert the first adapter check mode predicts changes without applying them
+  ansible.builtin.assert:
+    that:
+      - win_net_adapter_feature_enable_check_1 is changed
+      - win_net_adapter_feature_enable_check_1.bindings | length == 2
+      - win_net_adapter_feature_enable_check_1.bindings
+        | selectattr('changed', 'equalto', true) | list | length == 2
+      - win_net_adapter_feature_enable_check_1.bindings
+        | selectattr('enabled_before', 'equalto', false) | list | length == 2
+      - win_net_adapter_feature_enable_check_1.bindings
+        | selectattr('enabled_after', 'equalto', false) | list | length == 2
+
+- name: Read the first adapter state after check mode
+  ansible.windows.win_powershell:
+    path: files/get_binding_state.ps1
+    parameters:
+      AdapterName:
+        - '{{ win_net_adapter_feature_adapter_1 }}'
+      ComponentId:
+        - ms_tcpip
+        - ms_tcpip6
+    error_action: stop
+  register: win_net_adapter_feature_after_check_1
+
+- name: Assert the first adapter check mode did not change the owned bindings
+  ansible.builtin.assert:
+    that:
+      - win_net_adapter_feature_after_check_1 is not changed
+      - win_net_adapter_feature_after_check_1.result.bindings
+        | selectattr('enabled', 'equalto', false) | list | length == 2
+
+- name: Enable the first owned adapter
+  ansible.windows.win_net_adapter_feature:
+    interface: '{{ win_net_adapter_feature_adapter_1 }}'
+    state: enabled
+    component_id:
+      - ms_tcpip
+      - ms_tcpip6
+  register: win_net_adapter_feature_enable_1
+
+- name: Read the first adapter enabled state
+  ansible.windows.win_powershell:
+    path: files/get_binding_state.ps1
+    parameters:
+      AdapterName:
+        - '{{ win_net_adapter_feature_adapter_1 }}'
+      ComponentId:
+        - ms_tcpip
+        - ms_tcpip6
+    error_action: stop
+  register: win_net_adapter_feature_enabled_state_1
+
+- name: Assert the first owned adapter was enabled
+  ansible.builtin.assert:
+    that:
+      - win_net_adapter_feature_enable_1 is changed
+      - win_net_adapter_feature_enable_1.bindings | length == 2
+      - win_net_adapter_feature_enable_1.bindings
+        | selectattr('changed', 'equalto', true) | list | length == 2
+      - win_net_adapter_feature_enable_1.bindings
+        | selectattr('enabled_after', 'equalto', true) | list | length == 2
+      - win_net_adapter_feature_enabled_state_1.result.bindings
+        | selectattr('enabled', 'equalto', true) | list | length == 2
+
+- name: Enable the first owned adapter again
+  ansible.windows.win_net_adapter_feature:
+    interface: '{{ win_net_adapter_feature_adapter_1 }}'
+    state: enabled
+    component_id:
+      - ms_tcpip
+      - ms_tcpip6
+  register: win_net_adapter_feature_enable_idempotent_1
+
+- name: Assert an already enabled first adapter request is idempotent
+  ansible.builtin.assert:
+    that:
+      - win_net_adapter_feature_enable_idempotent_1 is not changed
+      - win_net_adapter_feature_enable_idempotent_1.bindings | length == 2
+      - win_net_adapter_feature_enable_idempotent_1.bindings
+        | selectattr('changed', 'equalto', false) | list | length == 2
+      - win_net_adapter_feature_enable_idempotent_1.bindings
+        | selectattr('enabled_after', 'equalto', true) | list | length == 2
+
+- name: Disable the first owned adapter
+  ansible.windows.win_net_adapter_feature:
+    interface: '{{ win_net_adapter_feature_adapter_1 }}'
+    state: disabled
+    component_id:
+      - ms_tcpip
+      - ms_tcpip6
+  register: win_net_adapter_feature_disable_1
+
+- name: Read the first adapter disabled state
+  ansible.windows.win_powershell:
+    path: files/get_binding_state.ps1
+    parameters:
+      AdapterName:
+        - '{{ win_net_adapter_feature_adapter_1 }}'
+      ComponentId:
+        - ms_tcpip
+        - ms_tcpip6
+    error_action: stop
+  register: win_net_adapter_feature_disabled_state_1
+
+- name: Assert the first owned adapter was disabled
+  ansible.builtin.assert:
+    that:
+      - win_net_adapter_feature_disable_1 is changed
+      - win_net_adapter_feature_disable_1.bindings | length == 2
+      - win_net_adapter_feature_disable_1.bindings
+        | selectattr('changed', 'equalto', true) | list | length == 2
+      - win_net_adapter_feature_disable_1.bindings
+        | selectattr('enabled_after', 'equalto', false) | list | length == 2
+      - win_net_adapter_feature_disabled_state_1.result.bindings
+        | selectattr('enabled', 'equalto', false) | list | length == 2
+
+- name: Predict enabling IPv6 on both owned adapters in check mode
+  ansible.windows.win_net_adapter_feature:
+    interface:
+      - '{{ win_net_adapter_feature_adapter_1 }}'
+      - '{{ win_net_adapter_feature_adapter_2 }}'
+    state: enabled
+    component_id: ms_tcpip6
+  check_mode: true
+  register: win_net_adapter_feature_enable_check_both
+
+- name: Assert the multi-adapter check mode predicts changes without applying them
+  ansible.builtin.assert:
+    that:
+      - win_net_adapter_feature_enable_check_both is changed
+      - win_net_adapter_feature_enable_check_both.bindings | length == 2
+      - win_net_adapter_feature_enable_check_both.bindings
+        | selectattr('changed', 'equalto', true) | list | length == 2
+      - win_net_adapter_feature_enable_check_both.bindings
+        | selectattr('enabled_before', 'equalto', false) | list | length == 2
+      - win_net_adapter_feature_enable_check_both.bindings
+        | selectattr('enabled_after', 'equalto', false) | list | length == 2
+
+- name: Read the multi-adapter state after check mode
+  ansible.windows.win_powershell:
+    path: files/get_binding_state.ps1
+    parameters:
+      AdapterName:
+        - '{{ win_net_adapter_feature_adapter_1 }}'
+        - '{{ win_net_adapter_feature_adapter_2 }}'
+      ComponentId:
+        - ms_tcpip6
+    error_action: stop
+  register: win_net_adapter_feature_after_check_both
+
+- name: Assert the multi-adapter check mode did not change the owned bindings
+  ansible.builtin.assert:
+    that:
+      - win_net_adapter_feature_after_check_both is not changed
+      - win_net_adapter_feature_after_check_both.result.bindings
+        | selectattr('enabled', 'equalto', false) | list | length == 2
+
+- name: Enable IPv6 on both owned adapters
+  ansible.windows.win_net_adapter_feature:
+    interface:
+      - '{{ win_net_adapter_feature_adapter_1 }}'
+      - '{{ win_net_adapter_feature_adapter_2 }}'
+    state: enabled
+    component_id: ms_tcpip6
+  register: win_net_adapter_feature_enable_both
+
+- name: Read the multi-adapter enabled state
+  ansible.windows.win_powershell:
+    path: files/get_binding_state.ps1
+    parameters:
+      AdapterName:
+        - '{{ win_net_adapter_feature_adapter_1 }}'
+        - '{{ win_net_adapter_feature_adapter_2 }}'
+      ComponentId:
+        - ms_tcpip6
+    error_action: stop
+  register: win_net_adapter_feature_enabled_state_both
+
+- name: Assert IPv6 was enabled on both owned adapters
+  ansible.builtin.assert:
+    that:
+      - win_net_adapter_feature_enable_both is changed
+      - win_net_adapter_feature_enable_both.bindings | length == 2
+      - win_net_adapter_feature_enable_both.bindings
+        | selectattr('changed', 'equalto', true) | list | length == 2
+      - win_net_adapter_feature_enable_both.bindings
+        | selectattr('enabled_after', 'equalto', true) | list | length == 2
+      - win_net_adapter_feature_enabled_state_both.result.bindings
+        | selectattr('enabled', 'equalto', true) | list | length == 2
+
+- name: Enable IPv6 on both owned adapters again
+  ansible.windows.win_net_adapter_feature:
+    interface:
+      - '{{ win_net_adapter_feature_adapter_1 }}'
+      - '{{ win_net_adapter_feature_adapter_2 }}'
+    state: enabled
+    component_id: ms_tcpip6
+  register: win_net_adapter_feature_enable_idempotent_both
+
+- name: Assert an already enabled multi-adapter request is idempotent
+  ansible.builtin.assert:
+    that:
+      - win_net_adapter_feature_enable_idempotent_both is not changed
+      - win_net_adapter_feature_enable_idempotent_both.bindings | length == 2
+      - win_net_adapter_feature_enable_idempotent_both.bindings
+        | selectattr('changed', 'equalto', false) | list | length == 2
+      - win_net_adapter_feature_enable_idempotent_both.bindings
+        | selectattr('enabled_after', 'equalto', true) | list | length == 2
+
+- name: Disable IPv6 on both owned adapters
+  ansible.windows.win_net_adapter_feature:
+    interface:
+      - '{{ win_net_adapter_feature_adapter_1 }}'
+      - '{{ win_net_adapter_feature_adapter_2 }}'
+    state: disabled
+    component_id: ms_tcpip6
+  register: win_net_adapter_feature_disable_both
+
+- name: Read the multi-adapter disabled state
+  ansible.windows.win_powershell:
+    path: files/get_binding_state.ps1
+    parameters:
+      AdapterName:
+        - '{{ win_net_adapter_feature_adapter_1 }}'
+        - '{{ win_net_adapter_feature_adapter_2 }}'
+      ComponentId:
+        - ms_tcpip6
+    error_action: stop
+  register: win_net_adapter_feature_disabled_state_both
+
+- name: Assert IPv6 was disabled on both owned adapters
+  ansible.builtin.assert:
+    that:
+      - win_net_adapter_feature_disable_both is changed
+      - win_net_adapter_feature_disable_both.bindings | length == 2
+      - win_net_adapter_feature_disable_both.bindings
+        | selectattr('changed', 'equalto', true) | list | length == 2
+      - win_net_adapter_feature_disable_both.bindings
+        | selectattr('enabled_after', 'equalto', false) | list | length == 2
+      - win_net_adapter_feature_disabled_state_both.result.bindings
+        | selectattr('enabled', 'equalto', false) | list | length == 2
+
+- name: Enable a deduplicated binding request
+  ansible.windows.win_net_adapter_feature:
+    interface:
+      - '{{ win_net_adapter_feature_adapter_1 }}'
+      - '{{ win_net_adapter_feature_adapter_1 }}'
+    state: enabled
+    component_id:
+      - ms_tcpip
+      - ms_tcpip
+  register: win_net_adapter_feature_deduplicated
+
+- name: Read the deduplicated binding state
+  ansible.windows.win_powershell:
+    path: files/get_binding_state.ps1
+    parameters:
+      AdapterName:
+        - '{{ win_net_adapter_feature_adapter_1 }}'
+      ComponentId:
+        - ms_tcpip
+    error_action: stop
+  register: win_net_adapter_feature_deduplicated_state
+
+- name: Assert duplicate requests are normalized and applied once
+  ansible.builtin.assert:
+    that:
+      - win_net_adapter_feature_deduplicated is changed
+      - win_net_adapter_feature_deduplicated.bindings | length == 1
+      - win_net_adapter_feature_deduplicated.bindings[0].interface == win_net_adapter_feature_adapter_1
+      - win_net_adapter_feature_deduplicated.bindings[0].component_id == 'ms_tcpip'
+      - win_net_adapter_feature_deduplicated.bindings[0].enabled_after
+      - win_net_adapter_feature_deduplicated_state.result.bindings[0].enabled
+
+- name: Enable IPv6 on the owned adapters before the wildcard check
+  ansible.windows.win_net_adapter_feature:
+    interface:
+      - '{{ win_net_adapter_feature_adapter_1 }}'
+      - '{{ win_net_adapter_feature_adapter_2 }}'
+    state: enabled
+    component_id: ms_tcpip6
+  register: win_net_adapter_feature_wildcard_prepare
+
+- name: Read the visible network adapter names
+  ansible.windows.win_powershell:
+    error_action: stop
+    script: |
+      $adapters = @(Get-NetAdapter -ErrorAction Stop)
+      $Ansible.Changed = $false
+      $Ansible.Result = @{
+          names = @($adapters | ForEach-Object { [string]$_.Name })
+      }
+  register: win_net_adapter_feature_visible_adapters
+
+- name: Predict disabling every visible adapter in check mode
+  ansible.windows.win_net_adapter_feature:
+    interface: '*'
+    state: disabled
+    component_id: ms_tcpip6
+  check_mode: true
+  register: win_net_adapter_feature_wildcard_check
+
+- name: Read the owned state after the wildcard check
+  ansible.windows.win_powershell:
+    path: files/get_binding_state.ps1
+    parameters:
+      AdapterName:
+        - '{{ win_net_adapter_feature_adapter_1 }}'
+        - '{{ win_net_adapter_feature_adapter_2 }}'
+      ComponentId:
+        - ms_tcpip6
+    error_action: stop
+  register: win_net_adapter_feature_after_wildcard_check
+
+- name: Assert the wildcard check selected adapters without mutation
+  ansible.builtin.assert:
+    that:
+      - win_net_adapter_feature_wildcard_check is changed
+      - win_net_adapter_feature_wildcard_check.bindings | length
+        == win_net_adapter_feature_visible_adapters.result.names | length
+      - win_net_adapter_feature_wildcard_check.bindings
+        | selectattr('interface', 'equalto', win_net_adapter_feature_adapter_1)
+        | list | length == 1
+      - win_net_adapter_feature_wildcard_check.bindings
+        | selectattr('interface', 'equalto', win_net_adapter_feature_adapter_2)
+        | list | length == 1
+      - win_net_adapter_feature_wildcard_check.bindings
+        | selectattr('state', 'equalto', 'disabled') | list | length
+        == win_net_adapter_feature_wildcard_check.bindings | length
+      - win_net_adapter_feature_after_wildcard_check is not changed
+      - win_net_adapter_feature_after_wildcard_check.result.bindings
+        | selectattr('enabled', 'equalto', true) | list | length == 2
