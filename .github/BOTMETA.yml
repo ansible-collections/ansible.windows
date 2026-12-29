@@ -100,6 +100,8 @@ files:
   $modules/win_template.py:
     authors: jhawkesworth
     maintainers: ShachafGoldstein jborean93
+  $modules/win_unzip.py:
+    authors: schwartzmx
   $modules/win_updates.py:
     authors: nitzmahone
   $modules/win_uri.py:

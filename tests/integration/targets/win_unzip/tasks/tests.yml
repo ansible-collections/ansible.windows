@@ -1,0 +1,603 @@
+---
+- name: Create local ZIP archive with a non-ASCII entry
+  script: create_zip.py {{ output_dir + '/win_unzip.zip' | quote }}
+  delegate_to: localhost
+
+- name: Copy ZIP archive to the Windows host
+  ansible.windows.win_copy:
+    src: '{{ output_dir }}/win_unzip.zip'
+    dest: '{{ win_unzip_dir }}\win_unzip.zip'
+
+- name: Extract ZIP archive in check mode
+  win_unzip:
+    src: '{{ win_unzip_dir }}\win_unzip.zip'
+    dest: '{{ win_unzip_dir }}\output'
+  register: unzip_check
+  check_mode: true
+
+- name: Check ZIP extraction result in check mode
+  ansible.windows.win_stat:
+    path: '{{ win_unzip_dir }}\output\café.txt'
+  register: unzip_actual_check
+
+- name: Assert ZIP check mode did not extract or remove
+  assert:
+    that:
+      - unzip_check is changed
+      - not unzip_check.removed
+      - not unzip_actual_check.stat.exists
+
+- name: Extract ZIP archive
+  win_unzip:
+    src: '{{ win_unzip_dir }}\win_unzip.zip'
+    dest: '{{ win_unzip_dir }}\output'
+  register: unzip
+
+- name: Read extracted ZIP entry
+  ansible.windows.slurp:
+    path: '{{ win_unzip_dir }}\output\café.txt'
+  register: unzip_actual
+
+- name: Assert ZIP extraction result
+  assert:
+    that:
+      - unzip is changed
+      - not unzip.removed
+      - unzip_actual.content | b64decode == 'café.txt'
+
+- name: Extract ZIP archive again without creates
+  win_unzip:
+    src: '{{ win_unzip_dir }}\win_unzip.zip'
+    dest: '{{ win_unzip_dir }}\output'
+  register: unzip_again
+
+- name: Assert ZIP extraction is not idempotent without creates
+  assert:
+    that:
+      - unzip_again is changed
+      - not unzip_again.removed
+
+- name: Extract ZIP archive with creates guard
+  win_unzip:
+    src: '{{ win_unzip_dir }}\win_unzip.zip'
+    dest: '{{ win_unzip_dir }}\output_guard'
+    creates: '{{ win_unzip_dir }}\output\café.txt'
+  register: unzip_with_creates
+
+- name: Assert creates guard prevented extraction
+  assert:
+    that:
+      - not unzip_with_creates is changed
+      - not unzip_with_creates.removed
+
+- name: Extract ZIP archive with deletion in check mode
+  win_unzip:
+    src: '{{ win_unzip_dir }}\win_unzip.zip'
+    dest: '{{ win_unzip_dir }}\output'
+    delete_archive: true
+  register: unzip_delete_check
+  check_mode: true
+
+- name: Check source archive after check mode deletion
+  ansible.windows.win_stat:
+    path: '{{ win_unzip_dir }}\win_unzip.zip'
+  register: unzip_delete_actual_check
+
+- name: Assert check mode deletion does not remove the archive
+  assert:
+    that:
+      - unzip_delete_check is changed
+      - not unzip_delete_check.removed
+      - unzip_delete_actual_check.stat.exists
+
+- name: Extract ZIP archive and delete the archive
+  win_unzip:
+    src: '{{ win_unzip_dir }}\win_unzip.zip'
+    dest: '{{ win_unzip_dir }}\output'
+    delete_archive: true
+  register: unzip_delete
+
+- name: Check source archive after deletion
+  ansible.windows.win_stat:
+    path: '{{ win_unzip_dir }}\win_unzip.zip'
+  register: unzip_delete_actual
+
+- name: Assert ZIP archive was removed
+  assert:
+    that:
+      - unzip_delete is changed
+      - unzip_delete.removed
+      - not unzip_delete_actual.stat.exists
+
+- name: Create special ZIP archives
+  script: create_test_archives.py {{ output_dir }}
+  delegate_to: localhost
+
+- name: Copy special ZIP archives to the Windows host
+  ansible.windows.win_copy:
+    src: '{{ output_dir }}/{{ item }}.zip'
+    dest: '{{ win_unzip_dir }}/'
+  loop:
+    - empty
+    - nested
+    - preexisting
+
+- name: Extract an empty ZIP archive
+  win_unzip:
+    src: '{{ win_unzip_dir }}\empty.zip'
+    dest: '{{ win_unzip_dir }}\output_empty'
+  register: unzip_empty
+
+- name: Check the empty ZIP destination
+  ansible.windows.win_stat:
+    path: '{{ win_unzip_dir }}\output_empty'
+  register: unzip_empty_actual
+
+- name: Assert an empty ZIP reports a change
+  assert:
+    that:
+      - unzip_empty is changed
+      - unzip_empty_actual.stat.exists
+      - unzip_empty_actual.stat.isdir
+
+- name: Attempt extraction with a missing source archive
+  win_unzip:
+    src: '{{ win_unzip_dir }}\missing.zip'
+    dest: '{{ win_unzip_dir }}\output_missing'
+  register: unzip_missing
+  ignore_errors: true
+
+- name: Assert missing source extraction fails
+  assert:
+    that:
+      - unzip_missing is failed
+
+- name: Create a file to use as an invalid destination
+  ansible.windows.win_file:
+    path: '{{ win_unzip_dir }}\destination_is_file'
+    state: touch
+
+- name: Attempt extraction to a file destination
+  win_unzip:
+    src: '{{ win_unzip_dir }}\empty.zip'
+    dest: '{{ win_unzip_dir }}\destination_is_file'
+  register: unzip_invalid_destination
+  ignore_errors: true
+
+- name: Assert extraction to a file destination fails
+  assert:
+    that:
+      - unzip_invalid_destination is failed
+
+- name: Attempt extraction with a relative source path
+  win_unzip:
+    src: win_unzip.zip
+    dest: '{{ win_unzip_dir }}\output_relative_source'
+  register: unzip_relative_source
+  ignore_errors: true
+
+- name: Assert relative source extraction fails
+  assert:
+    that:
+      - unzip_relative_source is failed
+
+- name: Attempt extraction with a relative destination path
+  win_unzip:
+    src: '{{ win_unzip_dir }}\empty.zip'
+    dest: output_relative_destination
+  register: unzip_relative_destination
+  ignore_errors: true
+
+- name: Assert relative destination extraction fails
+  assert:
+    that:
+      - unzip_relative_destination is failed
+
+- name: Extract a ZIP archive with a trailing destination separator
+  win_unzip:
+    src: '{{ win_unzip_dir }}\empty.zip'
+    dest: '{{ win_unzip_dir }}\output_trailing\'
+  register: unzip_trailing
+
+- name: Assert the returned destination has no trailing separator
+  assert:
+    that:
+      - unzip_trailing is changed
+      - not unzip_trailing.dest.endswith('\\')
+      - not unzip_trailing.dest.endswith('/')
+
+- name: Create ZIP archives with traversal entries
+  script: create_crafty_zip_files.py {{ output_dir }}
+  delegate_to: localhost
+
+- name: Copy traversal ZIP archives to the Windows host
+  ansible.windows.win_copy:
+    src: '{{ output_dir }}/{{ item }}.zip'
+    dest: '{{ win_unzip_dir }}/'
+  loop:
+    - hat1
+    - hat2
+    - handcuffs
+    - prison
+
+- name: Extract the contained traversal entry
+  win_unzip:
+    src: '{{ win_unzip_dir }}\hat1.zip'
+    dest: '{{ win_unzip_dir }}\output'
+  register: hat_trick1
+
+- name: Check the contained traversal entry
+  ansible.windows.win_stat:
+    path: '{{ win_unzip_dir }}\output\rabbit.txt'
+  register: rabbit
+
+- name: Attempt traversal extractions that must fail
+  win_unzip:
+    src: '{{ win_unzip_dir }}\{{ item }}.zip'
+    dest: '{{ win_unzip_dir }}\output'
+  register: escape
+  ignore_errors: true
+  loop:
+    - hat2
+    - handcuffs
+    - prison
+
+- name: Find all files under the test directory
+  ansible.windows.win_find:
+    paths:
+      - '{{ win_unzip_dir }}'
+    patterns:
+      - '*houdini.txt'
+      - '*houidini.txt'
+      - '*rabbit.txt'
+    recurse: true
+  register: traversal_files
+
+- name: Assert ZIP traversal protection
+  assert:
+    that:
+      - hat_trick1 is success
+      - rabbit.stat.exists
+      - escape.results | map(attribute='failed') | unique | list == [true]
+      - traversal_files.matched == 1
+      - traversal_files.files[0].filename == 'rabbit.txt'
+
+- name: Check whether PSCX is installed
+  ansible.windows.win_shell: |
+    if (Get-Module -ListAvailable -Name Pscx) { 'present' } else { 'absent' }
+  register: pscx_check
+  changed_when: false
+
+- name: Create the PSCX recursion destination
+  ansible.windows.win_file:
+    path: '{{ win_unzip_dir }}\output_pscx_nested'
+    state: directory
+
+- name: Copy a pre-existing archive into the PSCX destination
+  ansible.windows.win_copy:
+    src: '{{ win_unzip_dir }}\preexisting.zip'
+    dest: '{{ win_unzip_dir }}\output_pscx_nested\preexisting.zip'
+    remote_src: true
+
+- name: Extract a nested archive recursively through PSCX
+  win_unzip:
+    src: '{{ win_unzip_dir }}\nested.zip'
+    dest: '{{ win_unzip_dir }}\output_pscx_nested'
+    recurse: true
+  register: unzip_pscx_nested
+  when: pscx_check.stdout | trim == 'present'
+
+- name: Check the nested archive extraction result
+  ansible.windows.win_stat:
+    path: '{{ win_unzip_dir }}\output_pscx_nested\inner.txt'
+  register: unzip_pscx_nested_actual
+  when: pscx_check.stdout | trim == 'present'
+
+- name: Check the pre-existing archive was not extracted
+  ansible.windows.win_stat:
+    path: '{{ win_unzip_dir }}\output_pscx_nested\preexisting.txt'
+  register: unzip_pscx_preexisting_actual
+  when: pscx_check.stdout | trim == 'present'
+
+- name: Check the pre-existing archive still exists
+  ansible.windows.win_stat:
+    path: '{{ win_unzip_dir }}\output_pscx_nested\preexisting.zip'
+  register: unzip_pscx_preexisting_archive
+  when: pscx_check.stdout | trim == 'present'
+
+- name: Assert recursive PSCX extraction and pre-existing archive protection
+  assert:
+    that:
+      - unzip_pscx_nested is changed
+      - unzip_pscx_nested_actual.stat.exists
+      - not unzip_pscx_preexisting_actual.stat.exists
+      - unzip_pscx_preexisting_archive.stat.exists
+  when: pscx_check.stdout | trim == 'present'
+
+- name: Create the PSCX check-mode destination
+  ansible.windows.win_file:
+    path: '{{ win_unzip_dir }}\output_pscx_nested_check'
+    state: directory
+
+- name: Extract a nested archive recursively through PSCX in check mode
+  win_unzip:
+    src: '{{ win_unzip_dir }}\nested.zip'
+    dest: '{{ win_unzip_dir }}\output_pscx_nested_check'
+    recurse: true
+  register: unzip_pscx_nested_check
+  check_mode: true
+  when: pscx_check.stdout | trim == 'present'
+
+- name: Check the PSCX check-mode extraction result
+  ansible.windows.win_stat:
+    path: '{{ win_unzip_dir }}\output_pscx_nested_check\inner.txt'
+  register: unzip_pscx_nested_check_actual
+  when: pscx_check.stdout | trim == 'present'
+
+- name: Assert PSCX check mode did not extract
+  assert:
+    that:
+      - unzip_pscx_nested_check is changed
+      - not unzip_pscx_nested_check_actual.stat.exists
+  when: pscx_check.stdout | trim == 'present'
+
+- name: Extract recursively through PSCX in check mode with a missing destination
+  win_unzip:
+    src: '{{ win_unzip_dir }}\nested.zip'
+    dest: '{{ win_unzip_dir }}\output_pscx_check_missing'
+    recurse: true
+  register: unzip_pscx_check_missing
+  check_mode: true
+  when: pscx_check.stdout | trim == 'present'
+
+- name: Check the missing PSCX check-mode destination
+  ansible.windows.win_stat:
+    path: '{{ win_unzip_dir }}\output_pscx_check_missing'
+  register: unzip_pscx_check_missing_actual
+  when: pscx_check.stdout | trim == 'present'
+
+- name: Assert PSCX check mode does not create a missing destination
+  assert:
+    that:
+      - unzip_pscx_check_missing is changed
+      - not unzip_pscx_check_missing_actual.stat.exists
+  when: pscx_check.stdout | trim == 'present'
+
+- name: Create the PSCX deletion destination
+  ansible.windows.win_file:
+    path: '{{ win_unzip_dir }}\output_pscx_nested_delete'
+    state: directory
+
+- name: Copy a pre-existing archive into the PSCX deletion destination
+  ansible.windows.win_copy:
+    src: '{{ win_unzip_dir }}\preexisting.zip'
+    dest: '{{ win_unzip_dir }}\output_pscx_nested_delete\preexisting.zip'
+    remote_src: true
+
+- name: Extract and delete nested archives recursively through PSCX
+  win_unzip:
+    src: '{{ win_unzip_dir }}\nested.zip'
+    dest: '{{ win_unzip_dir }}\output_pscx_nested_delete'
+    recurse: true
+    delete_archive: true
+  register: unzip_pscx_nested_delete
+  when: pscx_check.stdout | trim == 'present'
+
+- name: Check the nested archive extraction result after deletion
+  ansible.windows.win_stat:
+    path: '{{ win_unzip_dir }}\output_pscx_nested_delete\inner.txt'
+  register: unzip_pscx_nested_delete_actual
+  when: pscx_check.stdout | trim == 'present'
+
+- name: Check the source archive after nested deletion
+  ansible.windows.win_stat:
+    path: '{{ win_unzip_dir }}\nested.zip'
+  register: unzip_pscx_nested_source_actual
+  when: pscx_check.stdout | trim == 'present'
+
+- name: Check the nested archive after deletion
+  ansible.windows.win_stat:
+    path: '{{ win_unzip_dir }}\output_pscx_nested_delete\inner.zip'
+  register: unzip_pscx_nested_archive_actual
+  when: pscx_check.stdout | trim == 'present'
+
+- name: Check the pre-existing archive after nested deletion
+  ansible.windows.win_stat:
+    path: '{{ win_unzip_dir }}\output_pscx_nested_delete\preexisting.zip'
+  register: unzip_pscx_nested_preexisting_archive_actual
+  when: pscx_check.stdout | trim == 'present'
+
+- name: Check the pre-existing archive content after nested deletion
+  ansible.windows.win_stat:
+    path: '{{ win_unzip_dir }}\output_pscx_nested_delete\preexisting.txt'
+  register: unzip_pscx_nested_preexisting_content_actual
+  when: pscx_check.stdout | trim == 'present'
+
+- name: Assert nested deletion removes only archives from the source
+  assert:
+    that:
+      - unzip_pscx_nested_delete is changed
+      - unzip_pscx_nested_delete.removed
+      - unzip_pscx_nested_delete_actual.stat.exists
+      - not unzip_pscx_nested_source_actual.stat.exists
+      - not unzip_pscx_nested_archive_actual.stat.exists
+      - unzip_pscx_nested_preexisting_archive_actual.stat.exists
+      - not unzip_pscx_nested_preexisting_content_actual.stat.exists
+  when: pscx_check.stdout | trim == 'present'
+
+- name: Create local safe tar.gz archive
+  script: create_tar.py {{ output_dir + '/win_unzip.tar.gz' | quote }}
+  delegate_to: localhost
+
+- name: Copy safe tar.gz archive to the Windows host
+  ansible.windows.win_copy:
+    src: '{{ output_dir }}/win_unzip.tar.gz'
+    dest: '{{ win_unzip_dir }}\win_unzip.tar.gz'
+
+- name: Extract tar.gz archive in check mode
+  win_unzip:
+    src: '{{ win_unzip_dir }}\win_unzip.tar.gz'
+    dest: '{{ win_unzip_dir }}\output_tar'
+  register: unzip_tar_check
+  check_mode: true
+
+- name: Check tar.gz extraction result in check mode
+  ansible.windows.win_stat:
+    path: '{{ win_unzip_dir }}\output_tar\hello.txt'
+  register: unzip_tar_actual_check
+
+- name: Assert tar.gz check mode did not extract
+  assert:
+    that:
+      - unzip_tar_check is changed
+      - not unzip_tar_check.removed
+      - not unzip_tar_actual_check.stat.exists
+
+- name: Extract tar.gz archive
+  win_unzip:
+    src: '{{ win_unzip_dir }}\win_unzip.tar.gz'
+    dest: '{{ win_unzip_dir }}\output_tar'
+  register: unzip_tar
+
+- name: Read extracted tar.gz entry
+  ansible.windows.slurp:
+    path: '{{ win_unzip_dir }}\output_tar\hello.txt'
+  register: unzip_tar_actual
+
+- name: Assert tar.gz extraction result
+  assert:
+    that:
+      - unzip_tar is changed
+      - not unzip_tar.removed
+      - unzip_tar_actual.content | b64decode == 'hello from tar'
+
+- name: Create local tar.gz archive with a traversal entry
+  script: create_unsafe_tar.py {{ output_dir + '/win_unzip_unsafe.tar.gz' | quote }}
+  delegate_to: localhost
+
+- name: Copy unsafe tar.gz archive to the Windows host
+  ansible.windows.win_copy:
+    src: '{{ output_dir }}/win_unzip_unsafe.tar.gz'
+    dest: '{{ win_unzip_dir }}\win_unzip_unsafe.tar.gz'
+
+- name: Attempt tar.gz traversal extraction
+  win_unzip:
+    src: '{{ win_unzip_dir }}\win_unzip_unsafe.tar.gz'
+    dest: '{{ win_unzip_dir }}\output_tar_unsafe'
+  register: tar_escape
+  ignore_errors: true
+
+- name: Check for the tar.gz traversal escape file
+  ansible.windows.win_stat:
+    path: '{{ win_unzip_dir }}\win_unzip_tar_escape.txt'
+  register: tar_escape_actual
+
+- name: Assert tar.gz traversal extraction failed safely
+  assert:
+    that:
+      - tar_escape is failed
+      - not tar_escape_actual.stat.exists
+
+- name: Attempt unsafe tar.gz extraction in check mode
+  win_unzip:
+    src: '{{ win_unzip_dir }}\win_unzip_unsafe.tar.gz'
+    dest: '{{ win_unzip_dir }}\output_tar_unsafe_check'
+  register: tar_escape_check
+  check_mode: true
+  ignore_errors: true
+
+- name: Check for the tar.gz traversal escape file in check mode
+  ansible.windows.win_stat:
+    path: '{{ win_unzip_dir }}\win_unzip_tar_escape_check.txt'
+  register: tar_escape_check_actual
+
+- name: Assert unsafe tar.gz check mode fails safely
+  assert:
+    that:
+      - tar_escape_check is failed
+      - not tar_escape_check_actual.stat.exists
+
+- name: Create local tar.gz archive with a link entry
+  script: create_tar_links.py {{ output_dir + '/win_unzip_links.tar.gz' | quote }}
+  delegate_to: localhost
+
+- name: Copy tar.gz archive with a link entry to the Windows host
+  ansible.windows.win_copy:
+    src: '{{ output_dir }}/win_unzip_links.tar.gz'
+    dest: '{{ win_unzip_dir }}\win_unzip_links.tar.gz'
+
+- name: Attempt tar.gz link extraction
+  win_unzip:
+    src: '{{ win_unzip_dir }}\win_unzip_links.tar.gz'
+    dest: '{{ win_unzip_dir }}\output_tar_links'
+  register: tar_link
+  ignore_errors: true
+
+- name: Check for the tar.gz link target
+  ansible.windows.win_stat:
+    path: '{{ win_unzip_dir }}\win_unzip_tar_link_target.txt'
+  register: tar_link_target_actual
+
+- name: Assert tar.gz link extraction failed safely
+  assert:
+    that:
+      - tar_link is failed
+      - not tar_link_target_actual.stat.exists
+
+- name: Attempt tar.gz link extraction in check mode
+  win_unzip:
+    src: '{{ win_unzip_dir }}\win_unzip_links.tar.gz'
+    dest: '{{ win_unzip_dir }}\output_tar_links_check'
+  register: tar_link_check
+  check_mode: true
+  ignore_errors: true
+
+- name: Check for the tar.gz link target in check mode
+  ansible.windows.win_stat:
+    path: '{{ win_unzip_dir }}\win_unzip_tar_link_target_check.txt'
+  register: tar_link_check_actual
+
+- name: Assert tar.gz link check mode fails safely
+  assert:
+    that:
+      - tar_link_check is failed
+      - not tar_link_check_actual.stat.exists
+
+- name: Extract tar.gz archive with deletion in check mode
+  win_unzip:
+    src: '{{ win_unzip_dir }}\win_unzip.tar.gz'
+    dest: '{{ win_unzip_dir }}\output_tar'
+    delete_archive: true
+  register: unzip_tar_delete_check
+  check_mode: true
+
+- name: Check source tar.gz archive after check mode deletion
+  ansible.windows.win_stat:
+    path: '{{ win_unzip_dir }}\win_unzip.tar.gz'
+  register: unzip_tar_delete_actual_check
+
+- name: Assert check mode deletion does not remove tar.gz archive
+  assert:
+    that:
+      - unzip_tar_delete_check is changed
+      - not unzip_tar_delete_check.removed
+      - unzip_tar_delete_actual_check.stat.exists
+
+- name: Extract tar.gz archive and delete the archive
+  win_unzip:
+    src: '{{ win_unzip_dir }}\win_unzip.tar.gz'
+    dest: '{{ win_unzip_dir }}\output_tar'
+    delete_archive: true
+  register: unzip_tar_delete
+
+- name: Check source tar.gz archive after deletion
+  ansible.windows.win_stat:
+    path: '{{ win_unzip_dir }}\win_unzip.tar.gz'
+  register: unzip_tar_delete_actual
+
+- name: Assert tar.gz archive was removed
+  assert:
+    that:
+      - unzip_tar_delete is changed
+      - unzip_tar_delete.removed
+      - not unzip_tar_delete_actual.stat.exists
