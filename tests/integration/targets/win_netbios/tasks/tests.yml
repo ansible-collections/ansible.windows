@@ -1,0 +1,6 @@
+---
+- name: Run the named adapter NetBIOS tests
+  ansible.builtin.import_tasks: named.yml
+
+- name: Run the all-adapter NetBIOS tests
+  ansible.builtin.import_tasks: all_adapters.yml

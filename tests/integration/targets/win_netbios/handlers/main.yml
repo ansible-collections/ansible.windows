@@ -1,0 +1,5 @@
+---
+- name: Remove the second owned test adapter
+  win_device:
+    name: '{{ win_netbios_second_device_raw.name }}'
+    state: absent

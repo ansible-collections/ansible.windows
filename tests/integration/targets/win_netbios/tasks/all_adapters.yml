@@ -1,0 +1,161 @@
+---
+- name: Get NetBIOS options for all IP-enabled adapters
+  ansible.windows.win_powershell: &get_all_netbios_options
+    error_action: stop
+    script: |
+      [CmdletBinding()]
+      param()
+
+      $ErrorActionPreference = "Stop"
+      $configurations = @(Get-CimInstance -ClassName Win32_NetworkAdapterConfiguration -Filter "IPEnabled=true")
+      $states = foreach ($configuration in $configurations) {
+          if ($null -eq $configuration.TcpipNetbiosOptions) {
+              throw "An IP-enabled adapter configuration at index $($configuration.Index) does not report a TcpipNetbiosOptions value"
+          }
+
+          [pscustomobject]@{
+              index = [int]$configuration.Index
+              netbios = [int]$configuration.TcpipNetbiosOptions
+          }
+      }
+
+      $Ansible.Changed = $false
+      $Ansible.Result = @($states | Sort-Object index)
+  register: netbios_original_state
+
+- name: Save the original NetBIOS options
+  ansible.builtin.set_fact:
+    netbios_original_adapters: "{{ netbios_original_state.result }}"
+
+- name: Test all adapter operations with guaranteed restoration
+  block:
+    - name: Enable NetBIOS on all IP-enabled adapters before the state transition tests
+      ansible.windows.win_netbios:
+        state: enabled
+      register: netbios_all_initial_enable
+
+    - name: Get NetBIOS options after the initial enable
+      ansible.windows.win_powershell: *get_all_netbios_options
+      register: netbios_all_state_initial_enabled
+
+    - name: Assert NetBIOS is enabled before the check-mode disable
+      ansible.builtin.assert:
+        that:
+          - netbios_all_state_initial_enabled.result | length > 0
+          - netbios_all_state_initial_enabled.result | rejectattr('netbios', 'equalto', 1) | list | length == 0
+
+    - name: Disable NetBIOS on all IP-enabled adapters in check mode
+      ansible.windows.win_netbios:
+        state: disabled
+      check_mode: true
+      register: netbios_all_disable_check
+
+    - name: Get NetBIOS options after the check-mode disable
+      ansible.windows.win_powershell: *get_all_netbios_options
+      register: netbios_all_state_check
+
+    - name: Assert the check-mode disable changes no adapters
+      ansible.builtin.assert:
+        that:
+          - netbios_all_disable_check is changed
+          - netbios_all_state_check.result == netbios_all_state_initial_enabled.result
+
+    - name: Disable NetBIOS on all IP-enabled adapters
+      ansible.windows.win_netbios:
+        state: disabled
+      register: netbios_all_disable
+
+    - name: Get NetBIOS options after disabling all adapters
+      ansible.windows.win_powershell: *get_all_netbios_options
+      register: netbios_all_state_disabled
+
+    - name: Assert NetBIOS is disabled on every IP-enabled adapter
+      ansible.builtin.assert:
+        that:
+          - netbios_all_disable is changed
+          - netbios_all_disable.reboot_required is boolean
+          - netbios_all_state_disabled.result | length > 0
+          - netbios_all_state_disabled.result | rejectattr('netbios', 'equalto', 2) | list | length == 0
+
+    - name: Disable NetBIOS on all IP-enabled adapters again
+      ansible.windows.win_netbios:
+        state: disabled
+      register: netbios_all_disable_idempotent
+
+    - name: Assert disabling all adapters is idempotent
+      ansible.builtin.assert:
+        that:
+          - netbios_all_disable_idempotent is not changed
+
+    - name: Enable NetBIOS on all IP-enabled adapters
+      ansible.windows.win_netbios:
+        state: enabled
+      register: netbios_all_enable
+
+    - name: Get NetBIOS options after enabling all adapters
+      ansible.windows.win_powershell: *get_all_netbios_options
+      register: netbios_all_state_enabled
+
+    - name: Assert NetBIOS is enabled on every IP-enabled adapter
+      ansible.builtin.assert:
+        that:
+          - netbios_all_enable is changed
+          - netbios_all_enable.reboot_required is boolean
+          - netbios_all_state_enabled.result | rejectattr('netbios', 'equalto', 1) | list | length == 0
+
+    - name: Enable NetBIOS on all IP-enabled adapters again
+      ansible.windows.win_netbios:
+        state: enabled
+      register: netbios_all_enable_idempotent
+
+    - name: Assert enabling all adapters is idempotent
+      ansible.builtin.assert:
+        that:
+          - netbios_all_enable_idempotent is not changed
+
+  always:
+    - name: Restore the original NetBIOS option for each adapter
+      ansible.windows.win_powershell:
+        error_action: stop
+        parameters:
+          Index: "{{ item.index }}"
+          Option: "{{ item.netbios }}"
+        script: |
+          [CmdletBinding()]
+          param(
+              [int]$Index,
+              [int]$Option
+          )
+
+          $ErrorActionPreference = "Stop"
+          $configuration = Get-CimInstance -ClassName Win32_NetworkAdapterConfiguration -Filter "Index=$Index"
+          if ($null -eq $configuration) {
+              throw "Could not find the network adapter configuration at index $Index"
+          }
+
+          $changed = $false
+          if ([int]$configuration.TcpipNetbiosOptions -ne $Option) {
+              $result = Invoke-CimMethod -InputObject $configuration -MethodName SetTcpipNetbios -Arguments @{ TcpipNetbiosOptions = $Option }
+              if ($null -eq $result -or $result.ReturnValue -notin 0, 1) {
+                  throw "Failed to restore NetBIOS option $Option on the adapter configuration at index $Index"
+              }
+              $changed = $true
+          }
+
+          $Ansible.Changed = $changed
+      loop: "{{ netbios_original_adapters }}"
+      when: netbios_original_adapters is defined
+      register: netbios_restore
+      ignore_errors: true
+
+    - name: Get NetBIOS options after restoration
+      ansible.windows.win_powershell: *get_all_netbios_options
+      register: netbios_restored_state
+      when: netbios_original_adapters is defined
+
+    - name: Assert every original NetBIOS option was restored
+      ansible.builtin.assert:
+        that:
+          - netbios_restore is not failed
+          - netbios_restored_state.result == netbios_original_adapters
+      when: netbios_original_adapters is defined
