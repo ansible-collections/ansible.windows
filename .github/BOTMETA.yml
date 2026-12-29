@@ -28,6 +28,8 @@ files:
     maintainers: ShachafGoldstein
   $modules/win_dns_client.py:
     authors: briantist nitzmahone
+  $modules/win_dotnet_ngen.py:
+    authors: petemounce
   $modules/win_domain.py:
     authors: nitzmahone
   $modules/win_domain_controller.py:
