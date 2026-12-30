@@ -55,7 +55,7 @@
       - register_info.repositories[0].uri.startswith('file:///')
       - register_info.repositories[0].trusted == True
       - register_info.repositories[0].priority == 20
-      - register_info.repositories[0].api_version == 'Local'
+      - register_info.repositories[0].api_version == 'local'
       - register_info.repositories[0].credential_info is none
 
   - name: register repository again

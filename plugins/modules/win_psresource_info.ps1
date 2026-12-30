@@ -4,7 +4,7 @@
 # GNU General Public License v3.0+ (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
 
 #AnsibleRequires -CSharpUtil Ansible.Basic
-#AnsibleRequires -PowerShell ansible_collections.ansible.windows.plugins.module_utils.PSResourceGet
+#AnsibleRequires -PowerShell ansible_collections.ansible.windows.plugins.module_utils._PSResourceGet
 
 $spec = @{
     options = @{
@@ -21,17 +21,13 @@ $module = [Ansible.Basic.AnsibleModule]::Create($args, $spec)
 $module.Result.resources = @()
 
 try {
-    Import-AnsiblePSResourceGet
+    Import-AnsibleWindowsPSResourceGet
+    if ($module.Params.version) {
+        Assert-AnsibleWindowsPSResourceVersion -Version $module.Params.version
+    }
 }
 catch {
     $module.FailJson($_.Exception.Message, $_)
-}
-
-if ($module.Params.version) {
-    $versionError = Test-AnsiblePSResourceVersion -Version $module.Params.version
-    if ($versionError) {
-        $module.FailJson($versionError)
-    }
 }
 
 $getParams = @{
@@ -57,7 +53,7 @@ if ($module.Params.type) {
 
 $module.Result.resources = @(
     $resources | Sort-Object -Property Name, Version | ForEach-Object {
-        ConvertTo-AnsiblePSResourceInfo -Resource $_
+        ConvertTo-AnsibleWindowsPSResourceInfo -Resource $_
     }
 )
 

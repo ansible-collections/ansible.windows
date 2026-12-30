@@ -362,6 +362,15 @@
       wildcard is not failed or
       'wildcard' not in wildcard.msg
 
+  - name: fail with a version containing wildcards
+    win_psresource:
+      name: AnsibleTestPSResource
+      version: '2.*'
+    register: wildcard_version
+    failed_when: >-
+      wildcard_version is not failed or
+      'wildcard' not in wildcard_version.msg
+
   - name: fail with a malformed version
     win_psresource:
       name: AnsibleTestPSResource

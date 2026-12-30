@@ -91,10 +91,10 @@ RETURN:
       api_version:
         description:
           - The API version of the repository.
-          - Known values are V(Unknown), V(V2), V(V3), V(Local), V(NugetServer), and V(ContainerRegistry).
+          - Known values are V(unknown), V(v2), V(v3), V(local), V(nugetserver), and V(containerregistry).
         returned: always
         type: str
-        sample: V2
+        sample: v2
       credential_info:
         description:
           - The SecretManagement vault and secret used to authenticate with the repository.

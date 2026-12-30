@@ -4,7 +4,7 @@
 # GNU General Public License v3.0+ (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
 
 #AnsibleRequires -CSharpUtil Ansible.Basic
-#AnsibleRequires -PowerShell ansible_collections.ansible.windows.plugins.module_utils.PSResourceGet
+#AnsibleRequires -PowerShell ansible_collections.ansible.windows.plugins.module_utils._PSResourceGet
 
 $spec = @{
     options = @{
@@ -15,7 +15,7 @@ $spec = @{
         priority = @{ type = 'int' }
         api_version = @{
             type = 'str'
-            choices = @('v2', 'v3', 'local', 'nugetServer', 'containerRegistry')
+            choices = @('v2', 'v3', 'local', 'nugetserver', 'containerregistry')
         }
         credential_info = @{
             type = 'dict'
@@ -39,21 +39,37 @@ $apiVersion = $module.Params.api_version
 $credentialInfo = $module.Params.credential_info
 
 function Get-CredentialInfoObject {
+    <#
+    .SYNOPSIS
+    Creates a PSCredentialInfo object from the module credential_info parameter.
+    #>
     [Microsoft.PowerShell.PSResourceGet.UtilClasses.PSCredentialInfo]::new($credentialInfo.vault_name, $credentialInfo.secret_name)
 }
 
 function Get-ExpectedCredentialInfo {
+    <#
+    .SYNOPSIS
+    Returns the normalized credential_info hashtable for diff output.
+    #>
     if ($credentialInfo) {
         @{ vault_name = $credentialInfo.vault_name; secret_name = $credentialInfo.secret_name }
     }
 }
 
 function Get-ExpectedUri {
+    <#
+    .SYNOPSIS
+    Returns the expected URI string for diff output, normalizing local paths to file:// URIs.
+    #>
     # PSResourceGet stores a local path as a file:// URI, so show it that way in the diff.
     if ($desiredUri.IsFile) { $desiredUri.AbsoluteUri } else { $uri }
 }
 
 function Invoke-Unregister {
+    <#
+    .SYNOPSIS
+    Unregisters the repository unless running in check mode.
+    #>
     if (-not $module.CheckMode) {
         try {
             Unregister-PSResourceRepository -Name $name -ErrorAction Stop
@@ -66,6 +82,10 @@ function Invoke-Unregister {
 }
 
 function Invoke-Register {
+    <#
+    .SYNOPSIS
+    Registers a new repository and returns the expected state for diff output.
+    #>
     # PSGallery is registered with its own switch and cannot be given a uri.
     $isPSGallery = $name -eq 'PSGallery' -and -not $uri
     if (-not $uri -and -not $isPSGallery) {
@@ -102,12 +122,22 @@ function Invoke-Register {
         uri = if ($isPSGallery) { 'https://www.powershellgallery.com/api/v2' } else { Get-ExpectedUri }
         trusted = [bool]$trusted
         priority = if ($null -ne $priority) { $priority } else { $defaultPriority }
-        api_version = if ($apiVersion) { $apiVersion } elseif ($desiredUri -and $desiredUri.IsFile) { 'Local' } else { $null }
-        credential_info = Get-ExpectedCredentialInfo
+        api_version = if ($isPSGallery) { 'v2' } elseif ($apiVersion) { $apiVersion } elseif ($desiredUri -and $desiredUri.IsFile) { 'local' } else { $null }
+        credential_info = if ($isPSGallery) { $null } else { Get-ExpectedCredentialInfo }
     }
 }
 
 function Invoke-Update {
+    <#
+    .SYNOPSIS
+    Updates an existing repository if any specified options differ from its current configuration.
+
+    .PARAMETER Repository
+    The current PSRepositoryInfo object.
+
+    .PARAMETER Expected
+    The hashtable representing the expected post-update state for diff output.
+    #>
     param($Repository, $Expected)
 
     # Only the options that were set are compared, the rest are left as they are.
@@ -125,7 +155,7 @@ function Invoke-Update {
         $setParams.Priority = $priority
         $Expected.priority = $priority
     }
-    if ($apiVersion -and $apiVersion -ne $Repository.ApiVersion.ToString()) {
+    if ($apiVersion -and $apiVersion -ne $Repository.ApiVersion.ToString().ToLowerInvariant()) {
         $setParams.ApiVersion = $apiVersion
         $Expected.api_version = $apiVersion
     }
@@ -154,7 +184,7 @@ function Invoke-Update {
 }
 
 try {
-    Import-AnsiblePSResourceGet
+    Import-AnsibleWindowsPSResourceGet
 }
 catch {
     $module.FailJson($_.Exception.Message, $_)
@@ -177,7 +207,7 @@ if ($uri -and -not [Uri]::TryCreate($uri, [UriKind]::Absolute, [ref]$desiredUri)
 }
 
 $repo = Get-PSResourceRepository -Name $name -ErrorAction SilentlyContinue
-$before = if ($repo) { ConvertTo-AnsiblePSResourceRepositoryInfo -Repository $repo } else { @{} }
+$before = if ($repo) { ConvertTo-AnsibleWindowsPSResourceRepositoryInfo -Repository $repo } else { @{} }
 $after = $before.Clone()
 
 if ($state -eq 'absent') {
@@ -196,7 +226,7 @@ else {
 if ($module.Result.changed -and -not $module.CheckMode -and $state -eq 'present') {
     $updated = Get-PSResourceRepository -Name $name -ErrorAction SilentlyContinue
     if ($updated) {
-        $after = ConvertTo-AnsiblePSResourceRepositoryInfo -Repository $updated
+        $after = ConvertTo-AnsibleWindowsPSResourceRepositoryInfo -Repository $updated
     }
 }
 

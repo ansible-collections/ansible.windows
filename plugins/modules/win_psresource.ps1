@@ -4,7 +4,7 @@
 # GNU General Public License v3.0+ (see COPYING or https://www.gnu.org/licenses/gpl-3.0.txt)
 
 #AnsibleRequires -CSharpUtil Ansible.Basic
-#AnsibleRequires -PowerShell ansible_collections.ansible.windows.plugins.module_utils.PSResourceGet
+#AnsibleRequires -PowerShell ansible_collections.ansible.windows.plugins.module_utils._PSResourceGet
 
 $spec = @{
     options = @{
@@ -46,6 +46,13 @@ $ProgressPreference = 'SilentlyContinue'
 #region Functions
 
 function Write-CmdletWarning {
+    <#
+    .SYNOPSIS
+    Forwards PowerShell cmdlet warnings to Ansible module warnings.
+
+    .PARAMETER Warning
+    The collection of warning records to emit.
+    #>
     param($Warning)
 
     foreach ($w in $Warning) {
@@ -53,59 +60,17 @@ function Write-CmdletWarning {
     }
 }
 
-function Assert-CanInstallPSResourceGet {
+function Get-InstalledResource {
     <#
     .SYNOPSIS
-    Fails the module if PSResourceGet cannot be installed with the options given.
+    Gets installed PSResource objects matching the given name and optional version.
+
+    .PARAMETER Name
+    The exact name of the resource to look up.
+
+    .PARAMETER Version
+    Optional version or NuGet version range filter.
     #>
-    param($InstallModuleCommand, $ImportError)
-
-    if (-not $InstallModuleCommand) {
-        $module.FailJson("Cannot install $psResourceGetName as Install-Module from PowerShellGet is not available.", $ImportError)
-    }
-
-    # Install-Module only understands exact versions.
-    if ($version -and $version -notmatch '^\d+(\.\d+){1,3}$') {
-        $module.FailJson("version must be an exact version like 1.2.3 to install $psResourceGetName, got '$version'.")
-    }
-
-    # The PowerShellGet 1.0.0.1 in Windows PowerShell 5.1 has no -AllowPrerelease.
-    if ($prerelease -and -not $InstallModuleCommand.Parameters.ContainsKey('AllowPrerelease')) {
-        $module.FailJson(
-            "Cannot install a prerelease of $psResourceGetName as the installed PowerShellGet does not support it. " +
-            "Update PowerShellGet to 1.6.0 or newer, or install a release."
-        )
-    }
-}
-
-function Install-PSResourceGetWithPowerShellGet {
-    $installParams = @{
-        Name = $psResourceGetName
-        # -Force also installs the NuGet provider without prompting.
-        Force = $true
-        AllowClobber = $true
-        ErrorAction = 'Stop'
-        WarningVariable = 'cmdWarnings'
-    }
-    if ($version) { $installParams.RequiredVersion = $version }
-    if ($prerelease) { $installParams.AllowPrerelease = $true }
-    if ($repository) { $installParams.Repository = $repository }
-    if ($scope) { $installParams.Scope = $scope }
-    if ($credential) { $installParams.Credential = $credential }
-
-    try {
-        # The PowerShell Gallery needs TLS 1.2, older hosts do not use it by default.
-        [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor
-        [Net.SecurityProtocolType]::Tls12
-        Install-Module @installParams
-    }
-    catch {
-        $module.FailJson("Failed to install ${psResourceGetName}: $($_.Exception.Message)", $_)
-    }
-    Write-CmdletWarning -Warning $cmdWarnings
-}
-
-function Get-InstalledResource {
     param([string]$Name, [string]$Version)
 
     $getParams = @{
@@ -125,10 +90,17 @@ function Get-InstalledResource {
 }
 
 function Get-VersionList {
+    <#
+    .SYNOPSIS
+    Returns the full version strings for a list of PSResourceInfo objects.
+
+    .PARAMETER Resources
+    The PSResourceInfo objects to extract version strings from.
+    #>
     param($Resources)
 
     [string[]]@(foreach ($resource in $Resources) {
-            Get-AnsiblePSResourceVersionString -Resource $resource
+            Get-AnsibleWindowsPSResourceVersionString -Resource $resource
         })
 }
 
@@ -136,6 +108,12 @@ function Get-LatestAvailableResource {
     <#
     .SYNOPSIS
     Finds the newest version that Install-PSResource and Update-PSResource would pick.
+
+    .PARAMETER Name
+    The exact name of the resource to search for.
+
+    .PARAMETER Version
+    Optional version or NuGet version range filter.
     #>
     param([string]$Name, [string]$Version)
 
@@ -192,6 +170,22 @@ function Get-LatestAvailableResource {
 }
 
 function Invoke-Install {
+    <#
+    .SYNOPSIS
+    Installs or updates a PSResource.
+
+    .PARAMETER Name
+    The exact name of the resource to install or update.
+
+    .PARAMETER Version
+    Optional version or NuGet version range to install.
+
+    .PARAMETER Update
+    Uses Update-PSResource instead of Install-PSResource.
+
+    .PARAMETER ForceReinstall
+    Passes -Reinstall even when the module reinstall parameter is false.
+    #>
     param([string]$Name, [string]$Version, [switch]$Update, [switch]$ForceReinstall)
 
     $params = @{
@@ -227,6 +221,13 @@ function Invoke-Install {
 }
 
 function Invoke-Uninstall {
+    <#
+    .SYNOPSIS
+    Uninstalls a PSResource.
+
+    .PARAMETER Name
+    The exact name of the resource to uninstall.
+    #>
     param([string]$Name)
 
     $params = @{
@@ -251,6 +252,13 @@ function Invoke-Uninstall {
 # do in check mode): none, installed, updated, reinstalled or uninstalled.
 
 function Invoke-AbsentState {
+    <#
+    .SYNOPSIS
+    Ensures the named resource is uninstalled and returns the action taken.
+
+    .PARAMETER Name
+    The exact name of the resource to manage.
+    #>
     param([string]$Name)
 
     if (@(Get-InstalledResource -Name $Name -Version $version).Count -eq 0) {
@@ -263,6 +271,13 @@ function Invoke-AbsentState {
 }
 
 function Invoke-PresentState {
+    <#
+    .SYNOPSIS
+    Ensures the named resource is installed and returns the action taken.
+
+    .PARAMETER Name
+    The exact name of the resource to manage.
+    #>
     param([string]$Name)
 
     if (@(Get-InstalledResource -Name $Name -Version $version).Count -eq 0) {
@@ -282,19 +297,26 @@ function Invoke-PresentState {
 }
 
 function Invoke-LatestState {
+    <#
+    .SYNOPSIS
+    Ensures the latest matching version of the named resource is installed and returns the action taken.
+
+    .PARAMETER Name
+    The exact name of the resource to manage.
+    #>
     param([string]$Name)
 
     $latest = Get-LatestAvailableResource -Name $Name -Version $version
     if (-not $latest) {
         $module.FailJson("Resource '$Name' was not found in any repository.")
     }
-    $latestVersion = Get-AnsiblePSResourceVersionString -Resource $latest
+    $latestVersion = Get-AnsibleWindowsPSResourceVersionString -Resource $latest
 
     $matching = @(Get-InstalledResource -Name $Name -Version $version)
     $allInstalled = @(Get-InstalledResource -Name $Name)
 
     $hasLatest = @($matching | Where-Object {
-            (Get-AnsiblePSResourceVersionString -Resource $_) -eq $latestVersion
+            (Get-AnsibleWindowsPSResourceVersionString -Resource $_) -eq $latestVersion
         }).Count -gt 0
     if ($hasLatest) {
         return 'none'
@@ -341,57 +363,19 @@ if ($module.Params.username) {
     $credential = [PSCredential]::new($module.Params.username, $securePassword)
 }
 
-# PSResourceGet can install itself when it is asked for by name. PowerShellGet does that
-# as there is no PSResourceGet to do it with yet.
 if ($state -eq 'absent' -and $names -contains $psResourceGetName) {
     # Its files are in use while the module runs, removing them would leave a broken install.
     $module.FailJson("$psResourceGetName cannot be uninstalled with this module as it is in use. Use Uninstall-Module in a separate task.")
 }
 
-$installedPSResourceGet = $false
 try {
-    Import-AnsiblePSResourceGet
+    Import-AnsibleWindowsPSResourceGet
+    if ($version) {
+        Assert-AnsibleWindowsPSResourceVersion -Version $version
+    }
 }
 catch {
-    $importError = $_
-    if ($state -eq 'absent' -or $names -notcontains $psResourceGetName) {
-        $module.FailJson(
-            "$($importError.Exception.Message) Install it first, or include '$psResourceGetName' in name to install it with this module.",
-            $importError
-        )
-    }
-
-    $installModuleCommand = Get-Command -Name Install-Module -ErrorAction SilentlyContinue
-    Assert-CanInstallPSResourceGet -InstallModuleCommand $installModuleCommand -ImportError $importError
-
-    if ($module.CheckMode) {
-        # The other names cannot be checked as there is no PSResourceGet to check them with.
-        $others = @($names | Where-Object { $_ -ne $psResourceGetName })
-        if ($others.Count -gt 0) {
-            $module.Warn("Check mode cannot check '$($others -join "', '")' until $psResourceGetName is installed.")
-        }
-        $module.Result.changed = $true
-        $module.Result.resources = @(@{ name = $psResourceGetName; action = 'installed'; versions = @() })
-        $module.ExitJson()
-    }
-
-    Install-PSResourceGetWithPowerShellGet
-    $installedPSResourceGet = $true
-    $module.Result.changed = $true
-
-    try {
-        Import-AnsiblePSResourceGet
-    }
-    catch {
-        $module.FailJson("Installed $psResourceGetName but could not load it: $($_.Exception.Message)", $_)
-    }
-}
-
-if ($version) {
-    $versionError = Test-AnsiblePSResourceVersion -Version $version
-    if ($versionError) {
-        $module.FailJson($versionError)
-    }
+    $module.FailJson($_.Exception.Message, $_)
 }
 
 $results = foreach ($name in $names) {
@@ -401,10 +385,6 @@ $results = foreach ($name in $names) {
         'latest' { Invoke-LatestState -Name $name }
     }
 
-    if ($installedPSResourceGet -and $name -eq $psResourceGetName -and $action -eq 'none') {
-        # It was installed above, before it could be checked here.
-        $action = 'installed'
-    }
     if ($action -ne 'none') {
         $module.Result.changed = $true
     }
