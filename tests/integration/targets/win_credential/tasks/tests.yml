@@ -340,6 +340,18 @@
   register: remove_cred
   vars: *become_vars
 
+# https://github.com/ansible-collections/ansible.windows/issues/987
+# When the persistence of a credential is changed (local -> enterprise in the tasks above),
+# Windows leaves the old copy in the user's local profile credential store. CredDeleteW only
+# removes the copy matching the current persistence, so run the module a second time to
+# remove the stale copy. Remove this task once the above issue is fixed.
+- name: remove credential again to clear the stale copy
+  win_credential:
+    name: '{{ test_hostname }}'
+    type: domain_password
+    state: absent
+  vars: *become_vars
+
 - name: get result of remove credential
   test_cred_facts:
     name: '{{ test_hostname }}'

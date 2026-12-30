@@ -1,3 +1,7 @@
+- name: Verify that pipe writes throw when the token is already cancelled
+  test_win_updates_pipe:
+    module_source: '{{ lookup("ansible.builtin.file", role_path ~ "/../../../../plugins/modules/win_updates.ps1", rstrip=false) }}'
+
 - name: ensure WUA service is running
   ansible.windows.win_service:
     name: wuauserv

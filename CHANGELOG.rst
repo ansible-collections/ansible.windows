@@ -4,6 +4,34 @@ Ansible Windows Release Notes
 
 .. contents:: Topics
 
+v3.10.0
+=======
+
+Minor Changes
+-------------
+
+- win_certificate_store - Added the ``friendly_name`` option to set the friendly name of a certificate when importing or updating it.
+- win_updates - Add the ``reject_category_names`` option to reject updates that belong to a specific category even if they also match a category in ``category_names``.
+
+Bugfixes
+--------
+
+- win_powershell - Only force Constrained Language Mode when the App Control lockdown policy is ``Enforce``, so audit mode no longer fails scripts that Windows itself allows (https://github.com/ansible-collections/ansible.windows/issues/972).
+- win_service - Use fixed account names for ``LocalService`` and ``NetworkService`` on non-English Windows systems (https://github.com/ansible-collections/ansible.windows/issues/984).
+- win_updates - Reset the connection and retry polling the update progress and cancelling the update task on any connection error, like a WSMan fault raised by the ``psrp`` or ``winrm`` connection plugin, instead of failing and leaving the update task running on the host - https://github.com/ansible-collections/ansible.windows/issues/970
+- win_updates - Validate ``maximum_retries_on_failed_updates`` as an integer before comparing it with the retry counter.
+- win_updates - fix a cancellation race that could leave the background worker running at high CPU after the update task completes (https://github.com/ansible-collections/ansible.windows/issues/976).
+
+New Modules
+-----------
+
+- win_disk_info - Gather disk, partition, and volume information on Windows
+- win_dns_record_info - Get Windows Server DNS records
+- win_format - Formats an existing volume or a new volume on an existing partition on Windows
+- win_format_info - Gather information about Windows volumes
+- win_partition - Creates, changes and removes partitions on Windows Server
+- win_partition_info - Gather information about Windows disk partitions
+
 v3.9.2
 ======
 
