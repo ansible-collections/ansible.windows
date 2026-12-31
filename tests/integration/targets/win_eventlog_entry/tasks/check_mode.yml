@@ -1,0 +1,75 @@
+---
+- name: Count entries before check mode
+  ansible.windows.win_powershell:
+    parameters:
+      LogName: "{{ win_eventlog_entry_log }}"
+    script: &event_count_script |
+      param([string]$LogName)
+
+      $event_log = [System.Diagnostics.EventLog]::new($LogName)
+      try {
+          $event_log.Entries.Count
+      }
+      finally {
+          $event_log.Dispose()
+      }
+  register: entries_before_check_mode
+  changed_when: false
+  check_mode: false
+
+- name: Write an event log entry in check mode
+  ansible.windows.win_eventlog_entry:
+    log: "{{ win_eventlog_entry_log }}"
+    source: "{{ win_eventlog_entry_source }}"
+    event_id: 54321
+    msg: This entry should not be written.
+  register: check_mode_entry
+
+- name: Assert check mode reports the would-be entry
+  ansible.builtin.assert:
+    that:
+      - check_mode_entry.changed
+      - check_mode_entry.msg == "Entry added to log {{ win_eventlog_entry_log }} from source {{ win_eventlog_entry_source }}"
+      - check_mode_entry.entry.log == win_eventlog_entry_log
+      - check_mode_entry.entry.source == win_eventlog_entry_source
+      - check_mode_entry.entry.event_id == 54321
+      - check_mode_entry.entry.entry_type == 'Information'
+      - check_mode_entry.entry.category is none
+      - check_mode_entry.entry.raw_data is none
+
+- name: Write a full event log entry in check mode
+  ansible.windows.win_eventlog_entry:
+    log: "{{ win_eventlog_entry_log }}"
+    source: "{{ win_eventlog_entry_source }}"
+    event_id: 65535
+    msg: This is a full check mode entry.
+    entry_type: Error
+    category: 32767
+    raw_data: "0,255"
+  register: check_mode_full_entry
+
+- name: Assert full check mode reports the would-be entry
+  ansible.builtin.assert:
+    that:
+      - check_mode_full_entry.changed
+      - check_mode_full_entry.msg == "Entry added to log {{ win_eventlog_entry_log }} from source {{ win_eventlog_entry_source }}"
+      - check_mode_full_entry.entry.log == win_eventlog_entry_log
+      - check_mode_full_entry.entry.source == win_eventlog_entry_source
+      - check_mode_full_entry.entry.event_id == 65535
+      - check_mode_full_entry.entry.entry_type == 'Error'
+      - check_mode_full_entry.entry.category == 32767
+      - check_mode_full_entry.entry.raw_data == [0, 255]
+
+- name: Count entries after check mode
+  ansible.windows.win_powershell:
+    parameters:
+      LogName: "{{ win_eventlog_entry_log }}"
+    script: *event_count_script
+  register: entries_after_check_mode
+  changed_when: false
+  check_mode: false
+
+- name: Assert check mode did not write the entry
+  ansible.builtin.assert:
+    that:
+      - entries_after_check_mode.output[0] == entries_before_check_mode.output[0]

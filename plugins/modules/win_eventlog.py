@@ -67,7 +67,7 @@ options:
       - This option is only used when C(overflow_action) is C(OverwriteOlder).
     type: int
 seealso:
-- module: community.windows.win_eventlog_entry
+- module: ansible.windows.win_eventlog_entry
 author:
     - Andrew Saraceni (@andrewsaraceni)
 '''

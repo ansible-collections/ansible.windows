@@ -1,0 +1,2 @@
+minor_changes:
+  - win_eventlog_entry - added a new module to write entries to existing Windows event logs.
