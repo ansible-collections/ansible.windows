@@ -1,1 +1,2 @@
-AnsibleVhdx: C:\win_initialize_disk_tests\AnsiblePart.vhdx
+---
+AnsibleVhdx: '{{ remote_tmp_dir }}\AnsiblePart.vhdx'
