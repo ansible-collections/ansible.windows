@@ -61,6 +61,8 @@ files:
     authors: ch0nx nsjoseph daBONDi
   $modules/win_optional_feature.py:
     authors: rcanderson23
+  $modules/win_pagefile.py:
+    authors: lirannis
   $modules/win_owner.py:
     authors: h0nIg
     ignore: georgefrank h0nIg

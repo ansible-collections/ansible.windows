@@ -1,0 +1,478 @@
+---
+- name: Query all pagefiles in check mode
+  ansible.windows.win_pagefile:
+    state: query
+  check_mode: true
+  register: query_check
+
+- name: Assert a query reports no change
+  ansible.builtin.assert:
+    that:
+      - query_check is not changed
+      - query_check.reboot_required == false
+      - query_check.pagefiles == original_pagefile_settings.pagefiles
+      - query_check.automatic_managed_pagefiles == original_pagefile_settings.automatic_managed_pagefiles
+
+- name: Enable automatic pagefile management before remove_all
+  ansible.windows.win_pagefile:
+    automatic: true
+  register: automatic_initial_true
+
+- name: Assert automatic pagefile management is enabled
+  ansible.builtin.assert:
+    that:
+      - automatic_initial_true.automatic_managed_pagefiles == true
+
+- name: Remove all explicit pagefiles while automatic management is enabled
+  ansible.windows.win_pagefile:
+    remove_all: true
+  register: remove_all_preserve_automatic
+
+- name: Assert remove_all preserves automatic pagefile management
+  ansible.builtin.assert:
+    that:
+      - remove_all_preserve_automatic.automatic_managed_pagefiles == true
+      - remove_all_preserve_automatic.pagefiles | length == 0
+
+- name: Disable automatic pagefile management for the explicit-pagefile baseline
+  ansible.windows.win_pagefile:
+    automatic: false
+  register: automatic_initial_false
+
+- name: Assert the clean baseline has automatic management disabled
+  ansible.builtin.assert:
+    that:
+      - automatic_initial_false.automatic_managed_pagefiles == false
+
+- name: Remove all explicit pagefiles after disabling automatic management
+  ansible.windows.win_pagefile:
+    remove_all: true
+  register: remove_all_after_automatic_false
+
+- name: Assert remove_all leaves no explicit pagefiles
+  ansible.builtin.assert:
+    that:
+      - remove_all_after_automatic_false.automatic_managed_pagefiles == false
+      - remove_all_after_automatic_false.pagefiles | length == 0
+
+- name: Query the clean baseline
+  ansible.windows.win_pagefile:
+    state: query
+  register: baseline
+
+- name: Assert the clean baseline has no explicit pagefiles
+  ansible.builtin.assert:
+    that:
+      - baseline.pagefiles | length == 0
+      - baseline.automatic_managed_pagefiles == false
+      - baseline.reboot_required == false
+
+- name: Query a drive with no pagefile
+  ansible.windows.win_pagefile:
+    drive: Y
+    state: query
+  register: missing_drive_query
+
+- name: Assert the drive query returns an empty list
+  ansible.builtin.assert:
+    that:
+      - missing_drive_query.pagefiles | length == 0
+      - missing_drive_query.reboot_required == false
+
+- name: Create a static C pagefile in check mode
+  ansible.windows.win_pagefile:
+    drive: C
+    initial_size: 1024
+    maximum_size: 2048
+    state: present
+  check_mode: true
+  register: create_static_check
+
+- name: Query after check-mode creation
+  ansible.windows.win_pagefile:
+    state: query
+  register: after_create_static_check
+
+- name: Assert check-mode creation does not mutate the host
+  ansible.builtin.assert:
+    that:
+      - create_static_check is changed
+      - create_static_check.reboot_required == true
+      - after_create_static_check.pagefiles | length == 0
+      - after_create_static_check.automatic_managed_pagefiles == false
+
+- name: Assert the check-mode result predicts the static pagefile
+  ansible.builtin.assert:
+    that:
+      - create_static_check.pagefiles | length == 1
+      - create_static_check.pagefiles[0].name == "C:\\pagefile.sys"
+      - create_static_check.pagefiles[0].initial_size == 1024
+      - create_static_check.pagefiles[0].maximum_size == 2048
+      - create_static_check.pagefiles[0].caption == "C:\\ 'pagefile.sys'"
+      - create_static_check.pagefiles[0].description == "'pagefile.sys' @ C:\\"
+
+- name: Create a static C pagefile with remove_all
+  ansible.windows.win_pagefile:
+    drive: C
+    initial_size: 1024
+    maximum_size: 2048
+    remove_all: true
+    state: present
+  register: create_static
+
+- name: Query the static C pagefile
+  ansible.windows.win_pagefile:
+    state: query
+  register: static_pagefile
+
+- name: Assert the static C pagefile was created
+  ansible.builtin.assert:
+    that:
+      - create_static is changed
+      - create_static.reboot_required == true
+      - static_pagefile.pagefiles | length == 1
+      - static_pagefile.pagefiles[0].name == "C:\\pagefile.sys"
+      - static_pagefile.pagefiles[0].initial_size == 1024
+      - static_pagefile.pagefiles[0].maximum_size == 2048
+      - static_pagefile.pagefiles[0].caption is defined
+      - static_pagefile.pagefiles[0].description is defined
+      - static_pagefile.automatic_managed_pagefiles == false
+
+- name: Request the same static C pagefile again
+  ansible.windows.win_pagefile:
+    drive: C
+    initial_size: 1024
+    maximum_size: 2048
+    state: present
+  register: create_static_idempotent
+
+- name: Assert the static C pagefile request is idempotent
+  ansible.builtin.assert:
+    that:
+      - create_static_idempotent is not changed
+      - create_static_idempotent.reboot_required == false
+
+- name: Query the C pagefile by drive
+  ansible.windows.win_pagefile:
+    drive: C
+    state: query
+  register: static_drive_query
+
+- name: Assert the drive query returns the static pagefile
+  ansible.builtin.assert:
+    that:
+      - static_drive_query.pagefiles | length == 1
+      - static_drive_query.pagefiles[0].name == "C:\\pagefile.sys"
+      - static_drive_query.pagefiles[0].initial_size == 1024
+      - static_drive_query.pagefiles[0].maximum_size == 2048
+
+- name: Change the static C pagefile in check mode
+  ansible.windows.win_pagefile:
+    drive: C
+    initial_size: 2048
+    maximum_size: 2048
+    state: present
+  check_mode: true
+  register: change_static_check
+
+- name: Query after check-mode modification
+  ansible.windows.win_pagefile:
+    state: query
+  register: after_change_static_check
+
+- name: Assert check-mode modification does not mutate the host
+  ansible.builtin.assert:
+    that:
+      - change_static_check is changed
+      - after_change_static_check.pagefiles[0].initial_size == 1024
+      - after_change_static_check.pagefiles[0].maximum_size == 2048
+
+- name: Assert the check-mode result predicts the modified pagefile
+  ansible.builtin.assert:
+    that:
+      - change_static_check.pagefiles | length == 1
+      - change_static_check.pagefiles[0].name == "C:\\pagefile.sys"
+      - change_static_check.pagefiles[0].initial_size == 2048
+      - change_static_check.pagefiles[0].maximum_size == 2048
+      - change_static_check.pagefiles[0].caption == "C:\\ 'pagefile.sys'"
+      - change_static_check.pagefiles[0].description == "'pagefile.sys' @ C:\\"
+
+- name: Change the static C pagefile
+  ansible.windows.win_pagefile:
+    drive: C
+    initial_size: 2048
+    maximum_size: 2048
+    state: present
+  register: change_static
+
+- name: Query the changed static C pagefile
+  ansible.windows.win_pagefile:
+    state: query
+  register: changed_static_pagefile
+
+- name: Assert the static C pagefile was changed
+  ansible.builtin.assert:
+    that:
+      - change_static is changed
+      - changed_static_pagefile.pagefiles[0].initial_size == 2048
+      - changed_static_pagefile.pagefiles[0].maximum_size == 2048
+
+- name: Request a different pagefile without override
+  ansible.windows.win_pagefile:
+    drive: C
+    initial_size: 1024
+    maximum_size: 1024
+    override: false
+    state: present
+  register: no_override
+
+- name: Assert a different pagefile is unchanged without override
+  ansible.builtin.assert:
+    that:
+      - no_override is not changed
+      - no_override.msg == 'Pagefile configuration differs but override=false'
+      - no_override.pagefiles[0].initial_size == 2048
+      - no_override.pagefiles[0].maximum_size == 2048
+
+- name: Change the static C pagefile to system-managed
+  ansible.windows.win_pagefile:
+    drive: C
+    system_managed: true
+    state: present
+  register: system_managed_change
+
+- name: Query the system-managed C pagefile
+  ansible.windows.win_pagefile:
+    state: query
+  register: system_managed_pagefile
+
+- name: Assert the static pagefile became system-managed
+  ansible.builtin.assert:
+    that:
+      - system_managed_change is changed
+      - system_managed_pagefile.pagefiles | length == 1
+      - system_managed_pagefile.pagefiles[0].initial_size == 0
+      - system_managed_pagefile.pagefiles[0].maximum_size == 0
+      - system_managed_pagefile.automatic_managed_pagefiles == false
+
+- name: Request the same system-managed C pagefile again
+  ansible.windows.win_pagefile:
+    drive: C
+    system_managed: true
+    state: present
+  register: create_system_managed_idempotent
+
+- name: Assert the system-managed C pagefile request is idempotent
+  ansible.builtin.assert:
+    that:
+      - create_system_managed_idempotent is not changed
+      - create_system_managed_idempotent.reboot_required == false
+
+- name: Remove the C pagefile in check mode
+  ansible.windows.win_pagefile:
+    drive: C
+    state: absent
+  check_mode: true
+  register: remove_check
+
+- name: Query after check-mode removal
+  ansible.windows.win_pagefile:
+    state: query
+  register: after_remove_check
+
+- name: Assert check-mode removal does not mutate the host
+  ansible.builtin.assert:
+    that:
+      - remove_check is changed
+      - after_remove_check.pagefiles | length == 1
+
+- name: Assert the check-mode result predicts pagefile removal
+  ansible.builtin.assert:
+    that:
+      - remove_check.pagefiles | length == 0
+
+- name: Remove the C pagefile
+  ansible.windows.win_pagefile:
+    drive: C
+    state: absent
+  register: remove_pagefile
+
+- name: Query after pagefile removal
+  ansible.windows.win_pagefile:
+    state: query
+  register: after_remove_pagefile
+
+- name: Assert the C pagefile was removed
+  ansible.builtin.assert:
+    that:
+      - remove_pagefile is changed
+      - remove_pagefile.reboot_required == true
+      - after_remove_pagefile.pagefiles | length == 0
+      - after_remove_pagefile.automatic_managed_pagefiles == false
+
+- name: Request the absent state again
+  ansible.windows.win_pagefile:
+    drive: C
+    state: absent
+  register: absent_noop
+
+- name: Assert the absent request is idempotent
+  ansible.builtin.assert:
+    that:
+      - absent_noop is not changed
+      - absent_noop.reboot_required == false
+
+- name: Remove all explicit pagefiles when none exist
+  ansible.windows.win_pagefile:
+    remove_all: true
+  register: remove_all_noop
+
+- name: Assert remove_all is idempotent with no explicit pagefiles
+  ansible.builtin.assert:
+    that:
+      - remove_all_noop is not changed
+      - remove_all_noop.pagefiles | length == 0
+      - remove_all_noop.automatic_managed_pagefiles == false
+
+- name: Create a system-managed C pagefile
+  ansible.windows.win_pagefile:
+    drive: C
+    system_managed: true
+    state: present
+  register: create_system_managed
+
+- name: Query the system-managed C pagefile
+  ansible.windows.win_pagefile:
+    state: query
+  register: system_managed_created_pagefile
+
+- name: Assert the system-managed C pagefile was created
+  ansible.builtin.assert:
+    that:
+      - create_system_managed is changed
+      - system_managed_created_pagefile.pagefiles | length == 1
+      - system_managed_created_pagefile.pagefiles[0].initial_size == 0
+      - system_managed_created_pagefile.pagefiles[0].maximum_size == 0
+      - system_managed_created_pagefile.automatic_managed_pagefiles == false
+
+- name: Request the same system-managed C pagefile again
+  ansible.windows.win_pagefile:
+    drive: C
+    system_managed: true
+    state: present
+  register: create_system_managed_from_absent_idempotent
+
+- name: Assert the system-managed C pagefile request is idempotent
+  ansible.builtin.assert:
+    that:
+      - create_system_managed_from_absent_idempotent is not changed
+      - create_system_managed_from_absent_idempotent.reboot_required == false
+
+- name: Enable automatic pagefile management in check mode
+  ansible.windows.win_pagefile:
+    automatic: true
+  check_mode: true
+  register: automatic_true_check
+
+- name: Query after check-mode automatic management
+  ansible.windows.win_pagefile:
+    state: query
+  register: after_automatic_true_check
+
+- name: Assert check-mode automatic management does not mutate the host
+  ansible.builtin.assert:
+    that:
+      - automatic_true_check is changed
+      - after_automatic_true_check.automatic_managed_pagefiles == false
+
+- name: Assert the check-mode result predicts automatic management
+  ansible.builtin.assert:
+    that:
+      - automatic_true_check.automatic_managed_pagefiles == true
+
+- name: Enable automatic pagefile management
+  ansible.windows.win_pagefile:
+    automatic: true
+  register: automatic_true
+
+- name: Query automatic pagefile management
+  ansible.windows.win_pagefile:
+    state: query
+  register: after_automatic_true
+
+- name: Assert automatic pagefile management is enabled
+  ansible.builtin.assert:
+    that:
+      - automatic_true is changed
+      - after_automatic_true.automatic_managed_pagefiles == true
+
+- name: Enable automatic pagefile management again
+  ansible.windows.win_pagefile:
+    automatic: true
+  register: automatic_true_idempotent
+
+- name: Assert automatic pagefile management is idempotent
+  ansible.builtin.assert:
+    that:
+      - automatic_true_idempotent is not changed
+      - automatic_true_idempotent.reboot_required == false
+
+- name: Request a pagefile with an invalid drive
+  ansible.windows.win_pagefile:
+    drive: CC
+    initial_size: 1024
+    maximum_size: 2048
+    state: present
+  register: invalid_drive
+  ignore_errors: true
+
+- name: Assert the invalid drive request fails
+  ansible.builtin.assert:
+    that:
+      - invalid_drive is failed
+      - "'single drive letter' in invalid_drive.msg"
+
+- name: Request a system-managed pagefile with explicit sizes
+  ansible.windows.win_pagefile:
+    drive: C
+    system_managed: true
+    initial_size: 1024
+    maximum_size: 2048
+    state: present
+  register: system_managed_conflict
+  ignore_errors: true
+
+- name: Assert the system-managed conflict request fails
+  ansible.builtin.assert:
+    that:
+      - system_managed_conflict is failed
+      - "'cannot be used with system_managed=true' in system_managed_conflict.msg"
+
+- name: Request automatic management with an explicit pagefile
+  ansible.windows.win_pagefile:
+    automatic: true
+    drive: C
+    initial_size: 1024
+    maximum_size: 2048
+    state: present
+  register: automatic_state_conflict
+  ignore_errors: true
+
+- name: Assert the automatic management conflict request fails
+  ansible.builtin.assert:
+    that:
+      - automatic_state_conflict is failed
+      - "'automatic=true cannot be used with state=present' in automatic_state_conflict.msg"
+
+- name: Request a static pagefile without sizes
+  ansible.windows.win_pagefile:
+    drive: C
+    state: present
+  register: missing_sizes
+  ignore_errors: true
+
+- name: Assert the missing sizes request fails
+  ansible.builtin.assert:
+    that:
+      - missing_sizes is failed
+      - "'initial_size and maximum_size are required' in missing_sizes.msg"

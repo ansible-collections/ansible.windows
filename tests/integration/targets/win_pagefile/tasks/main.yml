@@ -1,0 +1,63 @@
+---
+- name: Prepare and test pagefile management with verified cleanup
+  block:
+    - name: Capture the original pagefile configuration
+      ansible.windows.win_pagefile:
+        state: query
+      register: original_pagefile_settings
+
+    - name: Run the pagefile tests
+      ansible.builtin.import_tasks: tests.yml
+
+  always:
+    - name: Remove all explicit pagefiles and disable automatic management for cleanup
+      ansible.windows.win_pagefile:
+        remove_all: true
+        automatic: false
+      register: cleanup_remove_all
+      ignore_errors: true
+
+    - name: Restore original static pagefiles
+      ansible.windows.win_pagefile:
+        drive: "{{ item.name[0] }}"
+        initial_size: "{{ item.initial_size }}"
+        maximum_size: "{{ item.maximum_size }}"
+        test_path: false
+        state: present
+      loop: "{{ original_pagefile_settings.pagefiles | default([]) }}"
+      when: item.initial_size | int > 0
+      register: cleanup_static_restore
+      ignore_errors: true
+
+    - name: Restore original system-managed pagefiles
+      ansible.windows.win_pagefile:
+        drive: "{{ item.name[0] }}"
+        system_managed: true
+        test_path: false
+        state: present
+      loop: "{{ original_pagefile_settings.pagefiles | default([]) }}"
+      when: item.initial_size | int == 0
+      register: cleanup_system_managed_restore
+      ignore_errors: true
+
+    - name: Restore original automatic pagefile management
+      ansible.windows.win_pagefile:
+        automatic: "{{ original_pagefile_settings.automatic_managed_pagefiles }}"
+      register: cleanup_automatic_restore
+      ignore_errors: true
+
+    - name: Query the restored pagefile configuration
+      ansible.windows.win_pagefile:
+        state: query
+      register: restored_pagefile_settings
+
+    - name: Assert cleanup succeeded and the original state was restored
+      ansible.builtin.assert:
+        that:
+          - cleanup_remove_all is not failed
+          - cleanup_static_restore is not failed
+          - cleanup_system_managed_restore is not failed
+          - cleanup_automatic_restore is not failed
+          - restored_pagefile_settings.pagefiles == original_pagefile_settings.pagefiles
+          - restored_pagefile_settings.automatic_managed_pagefiles == original_pagefile_settings.automatic_managed_pagefiles
+      when: original_pagefile_settings is defined
