@@ -8,6 +8,20 @@
       Set-Disk -Number $Number -IsReadOnly $true -ErrorAction Stop
       Set-Disk -Number $Number -IsOffline $true -ErrorAction Stop
 
+- name: Request initialization while the RAW disk must stay offline
+  ansible.windows.win_initialize_disk:
+    disk_number: '{{ test_disk_number }}'
+    online: false
+  register: offline_raw
+  ignore_errors: true
+
+- name: Verify that initialization requires an online disk
+  ansible.builtin.assert:
+    that:
+      - offline_raw is failed
+      - offline_raw is not changed
+      - "'Set online to true' in offline_raw.msg"
+
 - name: Initialize the disk with the default partition style (check mode)
   ansible.windows.win_initialize_disk:
     disk_number: '{{ test_disk_number }}'
@@ -71,6 +85,33 @@
       $Ansible.Result = $partition.Guid
       Set-Disk -Number $Number -IsOffline $true -ErrorAction Stop
   register: original_partition
+
+- name: Keep the offline GPT disk in its current style
+  ansible.windows.win_initialize_disk:
+    disk_number: '{{ test_disk_number }}'
+    online: false
+  register: offline_matching
+
+- name: Request changes while the GPT disk must stay offline
+  ansible.windows.win_initialize_disk:
+    disk_number: '{{ test_disk_number }}'
+    online: false
+    style: '{{ item.style }}'
+    force: '{{ item.force }}'
+  loop:
+    - { style: mbr, force: false }
+    - { style: gpt, force: true }
+  register: offline_requests
+  ignore_errors: true
+
+- name: Verify that the module rejected only requests that require changes
+  ansible.builtin.assert:
+    that:
+      - offline_matching is not changed
+      - item is failed
+      - item is not changed
+      - "'Set online to true' in item.msg"
+  loop: '{{ offline_requests.results }}'
 
 - name: Bring the partitioned disk online
   ansible.windows.win_initialize_disk:

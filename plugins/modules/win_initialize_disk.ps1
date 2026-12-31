@@ -145,11 +145,16 @@ if ($ansible_disk.IsOffline -or $ansible_disk.PartitionStyle -eq 'RAW' -or $forc
 }
 
 $ansible_part_style = $ansible_disk.PartitionStyle.ToString()
+$style_mismatch = $ansible_part_style -ne $partition_style.ToUpper()
+if ($ansible_disk.IsOffline -and -not $bring_online) {
+    if ($force_init -or $style_mismatch) {
+        $module.FailJson("Disk $($ansible_disk.Number) is offline. Set online to true to initialize the disk.")
+    }
+    $module.ExitJson()
+}
+
 if ($ansible_part_style -eq 'RAW') {
     Initialize-AnsibleDisk -AnsibleDisk $ansible_disk -PartitionStyle $partition_style
-}
-elseif ($ansible_disk.IsOffline -and -not $bring_online) {
-    $module.ExitJson()
 }
 elseif ($force_init) {
     Clear-AnsibleDisk -AnsibleDisk $ansible_disk
@@ -157,7 +162,7 @@ elseif ($force_init) {
         Initialize-AnsibleDisk -AnsibleDisk $ansible_disk -PartitionStyle $partition_style
     }
 }
-elseif ($ansible_part_style -ne $partition_style.ToUpper()) {
+elseif ($style_mismatch) {
     $msg = -join @(
         "Force initialization must be specified since the target partition style: $($partition_style.ToLower()) "
         "is different from the current partition style: $($ansible_part_style.ToLower())"
