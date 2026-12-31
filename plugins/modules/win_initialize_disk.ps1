@@ -107,16 +107,28 @@ function Set-AnsibleDiskOnline {
         return $AnsibleDisk
     }
 
-    $module.Result.changed = $true
     if ($module.CheckMode) {
+        $module.Result.changed = $true
         return $AnsibleDisk
     }
 
     if ($AnsibleDisk.IsOffline) {
-        Set-Disk -Number $AnsibleDisk.Number -IsOffline:$false -ErrorAction Stop
+        try {
+            Set-Disk -Number $AnsibleDisk.Number -IsOffline:$false -ErrorAction Stop
+            $module.Result.changed = $true
+        }
+        catch {
+            $module.FailJson("Failed to bring disk $($AnsibleDisk.Number) online: $($_.Exception.Message)", $_)
+        }
     }
     if ($AnsibleDisk.IsReadOnly) {
-        Set-Disk -Number $AnsibleDisk.Number -IsReadOnly:$false -ErrorAction Stop
+        try {
+            Set-Disk -Number $AnsibleDisk.Number -IsReadOnly:$false -ErrorAction Stop
+            $module.Result.changed = $true
+        }
+        catch {
+            $module.FailJson("Failed to remove write protection from disk $($AnsibleDisk.Number): $($_.Exception.Message)", $_)
+        }
     }
 
     $disk = Get-AnsibleDisk -DiskNumber $AnsibleDisk.Number
@@ -127,29 +139,30 @@ function Set-AnsibleDiskOnline {
 }
 
 $ansible_disk = Get-AnsibleDisk -DiskNumber $disk_number -UniqueId $uniqueid -Path $path
-$ansible_part_style = $ansible_disk.PartitionStyle.ToString()
 
-if (("RAW" -eq $ansible_part_style) -Or ("Offline" -eq $ansible_disk.OperationalStatus)) {
+if ($ansible_disk.IsOffline -or $ansible_disk.PartitionStyle -eq 'RAW' -or $force_init) {
     $ansible_disk = Set-AnsibleDiskOnline -AnsibleDisk $ansible_disk -BringOnline $bring_online
-    if ($ansible_disk.PartitionStyle.ToString() -eq 'RAW') {
+}
+
+$ansible_part_style = $ansible_disk.PartitionStyle.ToString()
+if ($ansible_part_style -eq 'RAW') {
+    Initialize-AnsibleDisk -AnsibleDisk $ansible_disk -PartitionStyle $partition_style
+}
+elseif ($ansible_disk.IsOffline -and -not $bring_online) {
+    $module.ExitJson()
+}
+elseif ($force_init) {
+    Clear-AnsibleDisk -AnsibleDisk $ansible_disk
+    if ($bring_online) {
         Initialize-AnsibleDisk -AnsibleDisk $ansible_disk -PartitionStyle $partition_style
     }
 }
-else {
-    if (($ansible_part_style -ne $partition_style.ToUpper()) -And -Not $force_init) {
-        $msg = -join @(
-            "Force initialization must be specified since the target partition style: $($partition_style.ToLower()) "
-            "is different from the current partition style: $($ansible_part_style.ToLower())"
-        )
-        $module.FailJson($msg)
-    }
-    elseif ($force_init) {
-        $ansible_disk = Set-AnsibleDiskOnline -AnsibleDisk $ansible_disk -BringOnline $bring_online
-        Clear-AnsibleDisk -AnsibleDisk $ansible_disk
-        if ($bring_online) {
-            Initialize-AnsibleDisk -AnsibleDisk $ansible_disk -PartitionStyle $partition_style
-        }
-    }
+elseif ($ansible_part_style -ne $partition_style.ToUpper()) {
+    $msg = -join @(
+        "Force initialization must be specified since the target partition style: $($partition_style.ToLower()) "
+        "is different from the current partition style: $($ansible_part_style.ToLower())"
+    )
+    $module.FailJson($msg)
 }
 
 $module.ExitJson()

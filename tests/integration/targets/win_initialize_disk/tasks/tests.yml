@@ -107,6 +107,39 @@
     that:
       - change_part_style is failed
 
+- name: Take the partitioned GPT disk offline
+  ansible.windows.win_powershell:
+    parameters:
+      Number: '{{ test_disk_number }}'
+    script: |
+      param($Number)
+      Set-Disk -Number $Number -IsOffline $true -ErrorAction Stop
+
+- name: Request MBR on the offline GPT disk without force
+  ansible.windows.win_initialize_disk:
+    disk_number: '{{ test_disk_number }}'
+    style: mbr
+  register: offline_mismatch
+  ignore_errors: true
+
+- name: Get the partitions after the failed style change
+  ansible.windows.win_powershell:
+    parameters:
+      Number: '{{ test_disk_number }}'
+    script: |
+      param($Number)
+      $Ansible.Changed = $false
+      (Get-Partition -DiskNumber $Number -ErrorAction Stop).Guid
+  register: retained_partitions
+
+- name: Verify that the module brought the disk online and rejected the style change
+  ansible.builtin.assert:
+    that:
+      - offline_mismatch is failed
+      - offline_mismatch is changed
+      - "'Force initialization must be specified' in offline_mismatch.msg"
+      - original_partition.result in retained_partitions.output
+
 - name: Make the initialized test disk read-only
   ansible.windows.win_powershell:
     parameters:
@@ -152,6 +185,53 @@
     that:
       - change_part_style_forced is changed
       - change_part_style_forced_actual.disks[0].partition_style == 'MBR'
+
+- name: Take the initialized MBR disk offline
+  ansible.windows.win_powershell:
+    parameters:
+      Number: '{{ test_disk_number }}'
+    script: |
+      param($Number)
+      Set-Disk -Number $Number -IsOffline $true -ErrorAction Stop
+
+- name: Force GPT initialization of the offline MBR disk (check mode)
+  ansible.windows.win_initialize_disk:
+    disk_number: '{{ test_disk_number }}'
+    style: gpt
+    force: true
+  check_mode: true
+  register: offline_force_check
+
+- name: Get the disk state after check mode
+  ansible.windows.win_initialize_disk_info:
+    disk_number: '{{ test_disk_number }}'
+  register: offline_before
+
+- name: Verify that check mode left the MBR disk offline
+  ansible.builtin.assert:
+    that:
+      - offline_force_check is changed
+      - offline_before.disks[0].is_offline
+      - offline_before.disks[0].partition_style == 'MBR'
+
+- name: Force GPT initialization of the offline MBR disk
+  ansible.windows.win_initialize_disk:
+    disk_number: '{{ test_disk_number }}'
+    style: gpt
+    force: true
+  register: offline_force
+
+- name: Get the disk state after forced initialization
+  ansible.windows.win_initialize_disk_info:
+    disk_number: '{{ test_disk_number }}'
+  register: offline_after
+
+- name: Verify that forced initialization changed the offline MBR disk to GPT
+  ansible.builtin.assert:
+    that:
+      - offline_force is changed
+      - not offline_after.disks[0].is_offline
+      - offline_after.disks[0].partition_style == 'GPT'
 
 - name: Unknown disk number fails
   ansible.windows.win_initialize_disk:
