@@ -1,0 +1,4 @@
+trivial:
+  - >-
+    Add the ``win_psresource``, ``win_psresource_info``, ``win_psresource_repository`` and ``win_psresource_repository_info``
+    modules to manage PowerShell resources and repositories with ``Microsoft.PowerShell.PSResourceGet``.
