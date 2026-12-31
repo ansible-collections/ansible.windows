@@ -1,0 +1,141 @@
+---
+- name: Capture the original System Access policy values
+  test_win_security_policy:
+    section: System Access
+    key: "{{ item.key }}"
+  loop: "{{ win_security_policy_test_values }}"
+  register: win_security_policy_original_values
+
+- name: Capture the original values for the legacy test policies
+  test_win_security_policy:
+    section: "{{ item.section }}"
+    key: "{{ item.key }}"
+  loop: "{{ win_security_policy_other_test_values }}"
+  register: win_security_policy_other_original_values
+
+- name: Capture the original privilege-rights policy value
+  test_win_security_policy:
+    section: Privilege Rights
+    key: SeCreateTokenPrivilege
+  register: win_security_policy_original_privilege
+
+- name: Capture the original LegalNoticeText registry value
+  ansible.windows.win_reg_stat:
+    path: HKLM:\Software\Microsoft\Windows\CurrentVersion\Policies\System
+    name: LegalNoticeText
+  register: win_security_policy_original_legal_notice
+
+- block:
+    - name: Run the win_security_policy integration tests
+      ansible.builtin.include_tasks: tests.yml
+
+  always:
+    - name: Restore the original System Access policy values
+      ansible.windows.win_security_policy:
+        section: System Access
+        key: "{{ item.item.key }}"
+        value: "{{ item.value if item.exists else '' }}"
+      loop: "{{ win_security_policy_original_values.results }}"
+      register: win_security_policy_restore_system_access
+      failed_when: false
+
+    - name: Restore the original values for the other test policies
+      ansible.windows.win_security_policy:
+        section: "{{ item.item.section }}"
+        key: "{{ item.item.key }}"
+        value: "{{ item.value if item.exists else '' }}"
+      loop: "{{ win_security_policy_other_original_values.results }}"
+      register: win_security_policy_restore_other
+      failed_when: false
+
+    - name: Restore the original privilege-rights policy value
+      ansible.windows.win_security_policy:
+        section: Privilege Rights
+        key: SeCreateTokenPrivilege
+        value: "{{ win_security_policy_original_privilege.value if win_security_policy_original_privilege.exists else '' }}"
+      register: win_security_policy_restore_privilege
+      failed_when: false
+
+    - name: Restore the original LegalNoticeText registry value
+      ansible.windows.win_regedit:
+        path: HKLM:\Software\Microsoft\Windows\CurrentVersion\Policies\System
+        name: LegalNoticeText
+        data: "{{ win_security_policy_original_legal_notice.value }}"
+        type: string
+        state: present
+      when: win_security_policy_original_legal_notice.exists | default(false)
+      register: win_security_policy_restore_legal_present
+      failed_when: false
+
+    - name: Remove the LegalNoticeText registry value when it did not exist
+      ansible.windows.win_regedit:
+        path: HKLM:\Software\Microsoft\Windows\CurrentVersion\Policies\System
+        name: LegalNoticeText
+        state: absent
+      when: not (win_security_policy_original_legal_notice.exists | default(false))
+      register: win_security_policy_restore_legal_absent
+      failed_when: false
+
+    - name: Read back the restored System Access policy values
+      test_win_security_policy:
+        section: System Access
+        key: "{{ item.item.key }}"
+      loop: "{{ win_security_policy_original_values.results }}"
+      register: win_security_policy_restored_system_access
+
+    - name: Read back the restored values for the other test policies
+      test_win_security_policy:
+        section: "{{ item.item.section }}"
+        key: "{{ item.item.key }}"
+      loop: "{{ win_security_policy_other_original_values.results }}"
+      register: win_security_policy_restored_other
+
+    - name: Read back the restored privilege-rights policy value
+      test_win_security_policy:
+        section: Privilege Rights
+        key: SeCreateTokenPrivilege
+      register: win_security_policy_restored_privilege
+
+    - name: Read back the restored LegalNoticeText registry value
+      ansible.windows.win_reg_stat:
+        path: HKLM:\Software\Microsoft\Windows\CurrentVersion\Policies\System
+        name: LegalNoticeText
+      register: win_security_policy_restored_legal_notice
+
+    - name: Assert System Access cleanup attempted and restored every value
+      ansible.builtin.assert:
+        that:
+          - win_security_policy_restore_system_access.results | length == win_security_policy_original_values.results | length
+          - win_security_policy_restored_system_access.results | length == win_security_policy_original_values.results | length
+          - win_security_policy_restored_system_access.results | map(attribute='value') | list ==
+            win_security_policy_original_values.results | map(attribute='value') | list
+
+    - name: Assert other-policy cleanup attempted and restored every value
+      ansible.builtin.assert:
+        that:
+          - win_security_policy_restore_other.results | length == win_security_policy_other_original_values.results | length
+          - win_security_policy_restored_other.results | length == win_security_policy_other_original_values.results | length
+          - win_security_policy_restored_other.results | map(attribute='value') | list ==
+            win_security_policy_other_original_values.results | map(attribute='value') | list
+
+    - name: Assert privilege-rights cleanup attempted and restored the value
+      ansible.builtin.assert:
+        that:
+          - win_security_policy_restore_privilege is not skipped
+          - win_security_policy_restored_privilege.exists == win_security_policy_original_privilege.exists
+          - win_security_policy_restored_privilege.value == win_security_policy_original_privilege.value
+
+    - name: Assert LegalNoticeText cleanup restored an existing value
+      ansible.builtin.assert:
+        that:
+          - win_security_policy_restore_legal_present is not skipped
+          - win_security_policy_restored_legal_notice.exists
+          - win_security_policy_restored_legal_notice.value == win_security_policy_original_legal_notice.value
+      when: win_security_policy_original_legal_notice.exists | default(false)
+
+    - name: Assert LegalNoticeText cleanup removed a value that did not exist
+      ansible.builtin.assert:
+        that:
+          - win_security_policy_restore_legal_absent is not skipped
+          - not win_security_policy_restored_legal_notice.exists
+      when: not (win_security_policy_original_legal_notice.exists | default(false))

@@ -1,0 +1,3 @@
+---
+minor_changes:
+  - win_security_policy - Add a module to manage local SecEdit policy values (https://github.com/ansible-collections/ansible.windows/pull/995).

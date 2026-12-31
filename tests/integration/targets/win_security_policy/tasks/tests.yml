@@ -1,0 +1,287 @@
+---
+- name: Establish a known password and lockout policy baseline
+  ansible.windows.win_security_policy:
+    section: System Access
+    key: "{{ item.key }}"
+    value: "{{ item.baseline }}"
+  loop: "{{ win_security_policy_test_values }}"
+
+- name: Reject invalid SecEdit input values
+  ansible.windows.win_security_policy:
+    section: "{{ item.section }}"
+    key: "{{ item.key }}"
+    value: "{{ item.value }}"
+  loop: "{{ win_security_policy_invalid_input_tests }}"
+  register: win_security_policy_invalid_inputs
+  failed_when: false
+
+- name: Assert every invalid SecEdit input was rejected
+  ansible.builtin.assert:
+    that:
+      - win_security_policy_invalid_inputs.results | length == win_security_policy_invalid_input_tests | length
+      - win_security_policy_invalid_inputs.results | rejectattr('msg', 'defined') | list | length == 0
+      - win_security_policy_invalid_inputs.results | map(attribute='msg') | list ==
+        win_security_policy_invalid_input_tests | map(attribute='expected_msg') | list
+
+- name: Preview the password policy diff in check mode
+  ansible.windows.win_security_policy:
+    section: System Access
+    key: MinimumPasswordLength
+    value: 14
+  check_mode: true
+  diff: true
+  register: win_security_policy_diff_preview
+
+- name: Assert the prepared policy diff
+  ansible.builtin.assert:
+    that:
+      - win_security_policy_diff_preview is changed
+      - win_security_policy_diff_preview.diff.prepared ==
+        "[System Access]\n-MinimumPasswordLength = 8\n+MinimumPasswordLength = 14"
+
+- name: Fail when the section does not exist
+  ansible.windows.win_security_policy:
+    section: This is not a valid section
+    key: KeyName
+    value: 0
+  register: win_security_policy_invalid_section
+  failed_when: false
+
+- name: Assert the invalid section failure
+  ansible.builtin.assert:
+    that:
+      - win_security_policy_invalid_section.failed_when_result == false
+      - >-
+        win_security_policy_invalid_section.msg ==
+        "The section 'This is not a valid section' does not exist in SecEdit.exe output ini"
+
+- name: Fail when the key does not exist
+  ansible.windows.win_security_policy:
+    section: System Access
+    key: InvalidKey
+    value: 0
+  register: win_security_policy_invalid_key
+  failed_when: false
+
+- name: Read the effective value after invalid-key failures
+  test_win_security_policy:
+    section: System Access
+    key: MinimumPasswordLength
+  register: win_security_policy_invalid_key_readback
+
+- name: Assert the invalid-key failure did not change another policy
+  ansible.builtin.assert:
+    that:
+      - win_security_policy_invalid_key.failed_when_result == false
+      - >-
+        win_security_policy_invalid_key.msg ==
+        "The key 'InvalidKey' in section 'System Access' is not a valid key, cannot set this value"
+      - win_security_policy_invalid_key_readback.value ==
+        win_security_policy_test_values | selectattr('key', 'equalto', 'MinimumPasswordLength') | map(attribute='baseline') | first
+
+- name: Preview the required policy values in check mode
+  ansible.windows.win_security_policy:
+    section: System Access
+    key: "{{ item.key }}"
+    value: "{{ item.desired }}"
+  loop: "{{ win_security_policy_test_values }}"
+  check_mode: true
+  register: win_security_policy_check_mode_values
+
+- name: Read the effective values after check mode
+  test_win_security_policy:
+    section: System Access
+    key: "{{ item.key }}"
+  loop: "{{ win_security_policy_test_values }}"
+  register: win_security_policy_check_mode_readback
+
+- name: Assert check mode reported changes without applying them
+  ansible.builtin.assert:
+    that:
+      - win_security_policy_check_mode_values.results | length == win_security_policy_test_values | length
+      - win_security_policy_check_mode_values.results | rejectattr('changed') | list | length == 0
+      - win_security_policy_check_mode_readback.results | length == win_security_policy_test_values | length
+      - win_security_policy_check_mode_readback.results | map(attribute='value') | list ==
+        win_security_policy_test_values | map(attribute='baseline') | list
+
+- name: Apply the required policy values
+  ansible.windows.win_security_policy:
+    section: System Access
+    key: "{{ item.key }}"
+    value: "{{ item.desired }}"
+  loop: "{{ win_security_policy_test_values }}"
+  register: win_security_policy_apply_values
+
+- name: Read the effective values with an independent helper
+  test_win_security_policy:
+    section: System Access
+    key: "{{ item.key }}"
+  loop: "{{ win_security_policy_test_values }}"
+  register: win_security_policy_apply_readback
+
+- name: Assert the policy values were applied
+  ansible.builtin.assert:
+    that:
+      - win_security_policy_apply_values.results | length == win_security_policy_test_values | length
+      - win_security_policy_apply_values.results | rejectattr('changed') | list | length == 0
+      - win_security_policy_apply_readback.results | length == win_security_policy_test_values | length
+      - win_security_policy_apply_readback.results | map(attribute='value') | list ==
+        win_security_policy_test_values | map(attribute='desired') | list
+
+- name: Apply the required policy values again
+  ansible.windows.win_security_policy:
+    section: System Access
+    key: "{{ item.key }}"
+    value: "{{ item.desired }}"
+  loop: "{{ win_security_policy_test_values }}"
+  register: win_security_policy_idempotent_values
+
+- name: Read the effective values after the idempotent run
+  test_win_security_policy:
+    section: System Access
+    key: "{{ item.key }}"
+  loop: "{{ win_security_policy_test_values }}"
+  register: win_security_policy_idempotent_readback
+
+- name: Assert the second run did not report a change
+  ansible.builtin.assert:
+    that:
+      - win_security_policy_idempotent_values.results | length == win_security_policy_test_values | length
+      - win_security_policy_idempotent_values.results | selectattr('changed') | list | length == 0
+      - win_security_policy_idempotent_readback.results | length == win_security_policy_test_values | length
+      - win_security_policy_idempotent_readback.results | map(attribute='value') | list ==
+        win_security_policy_test_values | map(attribute='desired') | list
+
+- name: Establish a known baseline for the legacy test policies
+  ansible.windows.win_security_policy:
+    section: "{{ item.section }}"
+    key: "{{ item.key }}"
+    value: "{{ item.baseline }}"
+  loop: "{{ win_security_policy_other_test_values }}"
+
+- name: Preview the legacy test policies in check mode
+  ansible.windows.win_security_policy:
+    section: "{{ item.section }}"
+    key: "{{ item.key }}"
+    value: "{{ item.desired }}"
+  loop: "{{ win_security_policy_other_test_values }}"
+  check_mode: true
+  register: win_security_policy_other_check_mode_values
+
+- name: Read the effective legacy values after check mode
+  test_win_security_policy:
+    section: "{{ item.section }}"
+    key: "{{ item.key }}"
+  loop: "{{ win_security_policy_other_test_values }}"
+  register: win_security_policy_other_check_mode_readback
+
+- name: Assert check mode preserved the legacy policy values
+  ansible.builtin.assert:
+    that:
+      - win_security_policy_other_check_mode_values.results | length == win_security_policy_other_test_values | length
+      - win_security_policy_other_check_mode_values.results | rejectattr('changed') | list | length == 0
+      - win_security_policy_other_check_mode_readback.results | length == win_security_policy_other_test_values | length
+      - win_security_policy_other_check_mode_readback.results | map(attribute='value') | list ==
+        win_security_policy_other_test_values | map(attribute='baseline') | list
+
+- name: Apply the legacy test policy values
+  ansible.windows.win_security_policy:
+    section: "{{ item.section }}"
+    key: "{{ item.key }}"
+    value: "{{ item.desired }}"
+  loop: "{{ win_security_policy_other_test_values }}"
+  register: win_security_policy_other_apply_values
+
+- name: Read the effective legacy values with an independent helper
+  test_win_security_policy:
+    section: "{{ item.section }}"
+    key: "{{ item.key }}"
+  loop: "{{ win_security_policy_other_test_values }}"
+  register: win_security_policy_other_apply_readback
+
+- name: Assert the legacy policy values were applied
+  ansible.builtin.assert:
+    that:
+      - win_security_policy_other_apply_values.results | length == win_security_policy_other_test_values | length
+      - win_security_policy_other_apply_values.results | rejectattr('changed') | list | length == 0
+      - win_security_policy_other_apply_readback.results | length == win_security_policy_other_test_values | length
+      - win_security_policy_other_apply_readback.results | map(attribute='value') | list ==
+        win_security_policy_other_test_values | map(attribute='desired') | list
+
+- name: Remove the privilege-rights value before testing an add operation
+  ansible.windows.win_security_policy:
+    section: Privilege Rights
+    key: SeCreateTokenPrivilege
+    value: ''
+
+- name: Add Guests to the create-token privilege
+  ansible.windows.win_security_policy:
+    section: Privilege Rights
+    key: SeCreateTokenPrivilege
+    value: '*S-1-5-32-546'
+  register: win_security_policy_add_privilege
+
+- name: Read the added privilege-rights value
+  test_win_security_policy:
+    section: Privilege Rights
+    key: SeCreateTokenPrivilege
+  register: win_security_policy_add_privilege_readback
+
+- name: Assert the privilege-rights value was added
+  ansible.builtin.assert:
+    that:
+      - win_security_policy_add_privilege is changed
+      - win_security_policy_add_privilege_readback.exists
+      - win_security_policy_add_privilege_readback.value == '*S-1-5-32-546'
+
+- name: Remove the privilege-rights value
+  ansible.windows.win_security_policy:
+    section: Privilege Rights
+    key: SeCreateTokenPrivilege
+    value: ''
+  register: win_security_policy_remove_privilege
+
+- name: Read the removed privilege-rights value
+  test_win_security_policy:
+    section: Privilege Rights
+    key: SeCreateTokenPrivilege
+  register: win_security_policy_remove_privilege_readback
+
+- name: Assert the privilege-rights value was removed
+  ansible.builtin.assert:
+    that:
+      - win_security_policy_remove_privilege is changed
+      - not win_security_policy_remove_privilege_readback.exists
+      - win_security_policy_remove_privilege_readback.value is none
+
+- name: Return Event Audit to its baseline for the LegalNoticeText regression test
+  ansible.windows.win_security_policy:
+    section: Event Audit
+    key: AuditSystemEvents
+    value: 0
+
+- name: Set LegalNoticeText with non-ASCII characters and a newline
+  ansible.windows.win_regedit:
+    path: HKLM:\Software\Microsoft\Windows\CurrentVersion\Policies\System
+    name: LegalNoticeText
+    data: "Légal Noticé\r\nNewline"
+    type: string
+
+- name: Run a SecEdit configuration while LegalNoticeText is present
+  ansible.windows.win_security_policy:
+    section: Event Audit
+    key: AuditSystemEvents
+    value: 1
+  register: win_security_policy_legal_notice_change
+
+- name: Read the LegalNoticeText value after SecEdit configuration
+  ansible.windows.win_reg_stat:
+    path: HKLM:\Software\Microsoft\Windows\CurrentVersion\Policies\System
+    name: LegalNoticeText
+  register: win_security_policy_legal_notice
+
+- name: Assert SecEdit did not corrupt LegalNoticeText
+  ansible.builtin.assert:
+    that:
+      - win_security_policy_legal_notice_change is changed
+      - win_security_policy_legal_notice.value == "Légal Noticé\r\nNewline"

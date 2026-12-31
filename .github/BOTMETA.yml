@@ -94,6 +94,9 @@ files:
   $modules/win_service_info.py:
     authors: jborean93
     maintainers: ShachafGoldstein jhawkesworth
+  $modules/win_security_policy.py:
+    authors: jborean93
+    maintainers: ShachafGoldstein jhawkesworth
   $modules/win_share.py:
     authors: Shachaf92 daBONDi h0nIg
     ignore: georgefrank h0nIg
