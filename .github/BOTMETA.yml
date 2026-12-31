@@ -41,6 +41,8 @@ files:
   $modules/win_environment.py:
     authors: jhawkesworth
     maintainers: ShachafGoldstein jborean93
+  $modules/win_eventlog_entry.py:
+    authors: andrewsaraceni
   $modules/win_feature.py:
     authors: angstwad trondhindenes
     ignore: angstwad h0nIg
@@ -63,6 +65,8 @@ files:
     authors: ch0nx nsjoseph daBONDi
   $modules/win_optional_feature.py:
     authors: rcanderson23
+  $modules/win_pagefile.py:
+    authors: lirannis
   $modules/win_owner.py:
     authors: h0nIg
     ignore: georgefrank h0nIg
@@ -98,6 +102,8 @@ files:
   $modules/win_template.py:
     authors: jhawkesworth
     maintainers: ShachafGoldstein jborean93
+  $modules/win_unzip.py:
+    authors: schwartzmx
   $modules/win_updates.py:
     authors: nitzmahone
   $modules/win_uri.py:

@@ -1,0 +1,24 @@
+---
+- name: Prepare and test win_unzip with guaranteed cleanup
+  block:
+    - name: Create the test output directory
+      ansible.windows.win_file:
+        path: '{{ win_unzip_dir }}\output'
+        state: directory
+
+    - name: Run the win_unzip tests
+      ansible.builtin.import_tasks: tests.yml
+
+  always:
+    - name: Remove the win_unzip test directory
+      ansible.windows.win_file:
+        path: '{{ win_unzip_dir }}'
+        state: absent
+      failed_when: false
+      register: win_unzip_cleanup
+
+    - name: Verify the win_unzip test directory was removed
+      ansible.windows.win_stat:
+        path: '{{ win_unzip_dir }}'
+      register: win_unzip_cleanup_check
+      failed_when: win_unzip_cleanup_check.stat.exists

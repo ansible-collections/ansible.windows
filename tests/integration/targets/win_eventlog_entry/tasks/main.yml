@@ -1,0 +1,56 @@
+---
+- name: Set up, run, and clean up the win_eventlog_entry tests
+  block:
+    - name: Remove any leftover test event logs
+      ansible.windows.win_eventlog:
+        name: "{{ item }}"
+        state: absent
+      loop:
+        - "{{ win_eventlog_entry_log }}"
+        - "{{ win_eventlog_entry_extra_log }}"
+        - "{{ win_eventlog_entry_absent_log }}"
+      check_mode: false
+
+    - name: Create the test event logs and sources
+      ansible.windows.win_eventlog:
+        name: "{{ item.name }}"
+        sources:
+          - "{{ item.source }}"
+        state: present
+      loop:
+        - name: "{{ win_eventlog_entry_log }}"
+          source: "{{ win_eventlog_entry_source }}"
+        - name: "{{ win_eventlog_entry_extra_log }}"
+          source: "{{ win_eventlog_entry_extra_source }}"
+      check_mode: false
+
+    - name: Test writing event log entries
+      ansible.builtin.import_tasks: tests.yml
+
+    - name: Test win_eventlog_entry check mode
+      ansible.builtin.import_tasks: check_mode.yml
+      check_mode: true
+
+  always:
+    - name: Remove the test event logs
+      ansible.windows.win_eventlog:
+        name: "{{ item }}"
+        state: absent
+      loop:
+        - "{{ win_eventlog_entry_log }}"
+        - "{{ win_eventlog_entry_extra_log }}"
+        - "{{ win_eventlog_entry_absent_log }}"
+      check_mode: false
+      ignore_errors: true
+
+    - name: Verify the test event logs were removed
+      ansible.windows.win_eventlog:
+        name: "{{ item }}"
+        state: absent
+      loop:
+        - "{{ win_eventlog_entry_log }}"
+        - "{{ win_eventlog_entry_extra_log }}"
+        - "{{ win_eventlog_entry_absent_log }}"
+      check_mode: false
+      register: cleanup_verification
+      failed_when: cleanup_verification.changed
